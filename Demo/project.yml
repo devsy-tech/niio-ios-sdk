@@ -1,0 +1,40 @@
+# Niio Demo Mart for iPhone. Generate the Xcode project with XcodeGen:
+#   brew install xcodegen && cd Demo && xcodegen generate && open NiioDemo.xcodeproj
+name: NiioDemo
+options:
+  bundleIdPrefix: ai.niio
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  NiioChat:
+    path: ..
+targets:
+  NiioDemo:
+    type: application
+    platform: iOS
+    sources: [NiioDemo]
+    scheme: {}
+    dependencies:
+      - package: NiioChat
+    info:
+      path: NiioDemo/Info.plist
+      properties:
+        CFBundleDisplayName: Niio Demo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        # The SDK's chat: voice notes and calls; photos as attachments.
+        NSMicrophoneUsageDescription: Record voice notes and talk to support in the chat.
+        NSCameraUsageDescription: Scan the portal's QR code, and take photos to send in the chat.
+        # Lets the demo reach a Niio server on your computer over http.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.niio.demo
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"

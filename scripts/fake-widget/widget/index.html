@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stand-in widget</title>
+<style>
+  body { font: 16px -apple-system, sans-serif; margin: 0; padding: 20px; background: #fff; color: #111; }
+  h1 { font-size: 20px; }
+  li { margin: 6px 0; word-break: break-all; }
+  .ok { color: #0f766e; } .bad { color: #b91c1c; }
+</style>
+</head>
+<body>
+<h1>Stand-in Niio widget (CI)</h1>
+<p>Loaded by the iOS SDK in the simulator. It reports what it sees to the CI server.</p>
+<ul id="list"></ul>
+<script>
+  // Used only by the iOS SDK's CI: checks what the SDK passes to the widget page.
+  var list = document.getElementById('list');
+  function report(name, value) {
+    var li = document.createElement('li');
+    li.textContent = name + ': ' + value;
+    list.appendChild(li);
+    fetch('/report?' + encodeURIComponent(name) + '=' + encodeURIComponent(value)).catch(function () {});
+  }
+  var q = new URLSearchParams(location.search);
+  report('token', q.get('token') ? 'present' : 'missing');
+  report('deployment', q.get('deployment') || 'missing');
+  report('theme', q.get('theme') || 'missing');
+  report('chat', q.get('chat') || 'none');
+  report('listener', window.__niioIOS ? 'yes' : 'no');
+  var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.niio;
+  report('handler', handler ? 'yes' : 'no');
+  window.addEventListener('message', function (e) {
+    if (e.data && e.data.type === 'niio-widget-token') report('new-token', 'received');
+  });
+  // What the real widget does: say which chat it shows, ask for a token.
+  window.postMessage({ type: 'niio-widget-chat', chatId: 'ci-chat-1' }, '*');
+  setTimeout(function () {
+    window.postMessage({ type: 'niio-widget-token-request' }, '*');
+    report('token-request', 'sent');
+  }, 1500);
+</script>
+</body>
+</html>

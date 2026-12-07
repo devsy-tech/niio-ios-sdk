@@ -1,0 +1,56 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          scripts/check-version.sh
+
+      - name: Pick a simulator
+        id: sim
+        run: echo "udid=$(scripts/simulator.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Test the SDK
+        run: |
+          scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; s=json.load(sys.stdin)["workspace"]["schemes"]; print("NiioChat-Package" if "NiioChat-Package" in s else "NiioChat")')
+          echo "Scheme: $scheme"
+          scripts/annotate-errors.sh xcodebuild test -scheme "$scheme" \
+            -destination "id=${{ steps.sim.outputs.udid }}" -quiet
+
+      - name: Build the demo app
+        working-directory: Demo
+        run: |
+          xcodegen generate
+          ../scripts/annotate-errors.sh xcodebuild build -project NiioDemo.xcodeproj -scheme NiioDemo \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build -quiet \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run the demo against a stand-in widget
+        run: scripts/smoke-test.sh "${{ steps.sim.outputs.udid }}" Demo/build/Build/Products/Debug-iphonesimulator/NiioDemo.app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/smoke/*.png
+          retention-days: 14
+      - name: Zip the demo app (for a Mac's iOS Simulator)
+        run: cd Demo/build/Build/Products/Debug-iphonesimulator && zip -qry "$RUNNER_TEMP/NiioDemo-simulator.zip" NiioDemo.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: niio-demo-simulator-app
+          path: ${{ runner.temp }}/NiioDemo-simulator.zip
+          retention-days: 14
