@@ -98,6 +98,15 @@ final class NiioChatViewController: UIViewController {
         super.viewDidAppear(animated)
         appeared = true
         if failedToOpen { showUnavailable() }
+        NiioPush.clearDelivered(chatId: chatId)
+    }
+
+    /// Whether the customer is looking at `chatId` now (any chat, if the page
+    /// hasn't said which yet or the notification names none).
+    static func isShowing(_ chatId: String?) -> Bool {
+        guard let screen = current, screen.isViewLoaded, screen.view.window != nil else { return false }
+        guard let chatId, let onScreen = screen.chatId else { return true }
+        return onScreen == chatId
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -117,6 +126,7 @@ final class NiioChatViewController: UIViewController {
         guard let requested, !requested.isEmpty, requested != chatId, let token = currentToken else { return }
         chatId = requested
         webView.load(URLRequest(url: NiioWidget.url(config: config, token: token, chatId: requested)))
+        NiioPush.clearDelivered(chatId: requested)
     }
 
     /// Leaves the chat, however the app showed it.
@@ -195,6 +205,7 @@ final class NiioChatViewController: UIViewController {
         case "niio-widget-chat":
             let id = (body["chatId"] as? String) ?? ""
             chatId = id.isEmpty ? nil : id
+            if chatId != nil { NiioPush.clearDelivered(chatId: chatId) }
         default:
             break
         }

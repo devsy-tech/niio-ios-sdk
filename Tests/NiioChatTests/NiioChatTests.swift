@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 @testable import NiioChat
 
@@ -97,5 +98,56 @@ final class NiioChatTests: XCTestCase {
         XCTAssertNotNil(NiioChat.makeViewController(chatId: "chat-1"))
         NiioChat.reset()
         XCTAssertFalse(NiioChat.isConfigured)
+    }
+}
+
+final class NiioPushTests: XCTestCase {
+    func testWhichNotificationsAreNiios() {
+        XCTAssertTrue(NiioChat.isNiioNotification(["niio": "1", "niioChatId": "c1"]))
+        XCTAssertTrue(NiioChat.isNiioNotification(["niio": NSNumber(value: 1)]))
+        XCTAssertFalse(NiioChat.isNiioNotification(["niio": "0"]))
+        XCTAssertFalse(NiioChat.isNiioNotification(["aps": ["alert": "Sale!"]]))
+        XCTAssertEqual(NiioPush.chatId(["niioChatId": "c1"]), "c1")
+        XCTAssertNil(NiioPush.chatId(["niioChatId": ""]))
+        XCTAssertNil(NiioPush.chatId([:]))
+    }
+
+    func testTheSessionTokensCustomer() {
+        // {"client_user_id":"u-1"} as a JWT payload (base64url, no padding).
+        let payload = Data(#"{"client_user_id":"u-1"}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "=", with: "")
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+        XCTAssertEqual(NiioPush.customer(of: "h.\(payload).s"), "u-1")
+        XCTAssertEqual(NiioPush.customer(of: "not-a-token"), "")
+    }
+
+    @MainActor
+    func testTheFirebaseTokenIsKeptTrimmed() {
+        NiioPush.store("  fcm-token \n")
+        XCTAssertEqual(NiioPush.storedToken, "fcm-token")
+        NiioPush.store("   ")
+        XCTAssertNil(NiioPush.storedToken)
+    }
+
+    @MainActor
+    func testATapBeforeConfigureWaits() {
+        NiioChat.reset()
+        NiioPush.resetForTests()
+        XCTAssertFalse(NiioChat.handleNotificationTap(["aps": [:]]))
+        XCTAssertFalse(NiioPush.pendingTap)
+        XCTAssertTrue(NiioChat.handleNotificationTap(["niio": "1", "niioChatId": "c9"]))
+        XCTAssertTrue(NiioPush.pendingTap)
+        XCTAssertEqual(NiioPush.pendingChatId, "c9")
+        // Signing out forgets it.
+        NiioChat.reset()
+        XCTAssertFalse(NiioPush.pendingTap)
+    }
+
+    @MainActor
+    func testShownWhileTheAppIsOpenUnlessItsChatIsOnScreen() {
+        // No chat screen: shown as usual.
+        XCTAssertEqual(NiioChat.presentationOptions(for: ["niio": "1", "niioChatId": "c1"]),
+                       [.banner, .list, .sound])
     }
 }

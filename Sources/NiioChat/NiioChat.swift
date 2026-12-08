@@ -1,4 +1,5 @@
 import UIKit
+import UserNotifications
 import WebKit
 import os
 
@@ -16,7 +17,7 @@ import os
 @MainActor
 public enum NiioChat {
     /// This SDK's version.
-    public static let version = "1.0.0"
+    public static let version = "1.1.0"
 
     static private(set) var config: NiioChatConfig?
     static private(set) var tokenProvider: NiioTokenProvider?
@@ -31,6 +32,9 @@ public enum NiioChat {
     public static func configure(_ config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider) {
         self.config = config
         self.tokenProvider = tokenProvider
+        NiioPush.register()
+        // A notification was tapped before the app configured: open it now.
+        DispatchQueue.main.async { NiioPush.openPending() }
     }
 
     /// Opens the chat full screen: `chatId` (from a notification), or the
@@ -64,15 +68,60 @@ public enum NiioChat {
         return NiioChatViewController(config: config, tokenProvider: tokenProvider, chatId: chatId)
     }
 
-    /// Forgets the configuration and what the widget stored on the phone, and
-    /// closes the chat if it is open. Call it when the customer signs out, so
-    /// the next one starts afresh.
+    /// Forgets the configuration and what the widget stored on the phone,
+    /// closes the chat if it is open, and stops push notifications to this
+    /// phone for the customer. Call it when the customer signs out (before your
+    /// app forgets their login, so the token provider can still answer).
     public static func reset() {
         let host = config?.widgetURL.host
+        if let config, let tokenProvider {
+            NiioPush.unregister(config: config, provider: tokenProvider)
+        }
+        NiioPush.pendingTap = false
+        NiioPush.pendingChatId = nil
         config = nil
         tokenProvider = nil
         NiioChatViewController.current?.close()
         if let host { clearStoredData(host: host) }
+    }
+
+    // MARK: - Push notifications
+
+    /// The phone's Firebase Cloud Messaging token (`Messaging.messaging().token`,
+    /// and from `messaging(_:didReceiveRegistrationToken:)` when it changes). It
+    /// is kept, and registered with Niio for the configured widget and customer
+    /// (again after each ``configure(_:tokenProvider:)``).
+    public static func setPushToken(_ token: String?) {
+        NiioPush.store(token)
+        if NiioPush.storedToken != nil && isConfigured { NiioPush.register() }
+    }
+
+    /// Whether a notification (its `userInfo`) is a Niio reply notification.
+    public nonisolated static func isNiioNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
+        NiioPush.isNiio(userInfo)
+    }
+
+    /// For your `UNUserNotificationCenterDelegate`'s `willPresent`: how to show
+    /// a Niio notification while the app is open. Nothing if its chat is on
+    /// screen, else a banner with sound.
+    ///
+    /// ```swift
+    /// let info = notification.request.content.userInfo
+    /// if NiioChat.isNiioNotification(info) {
+    ///     completionHandler(NiioChat.presentationOptions(for: info))
+    /// }
+    /// ```
+    public static func presentationOptions(for userInfo: [AnyHashable: Any]) -> UNNotificationPresentationOptions {
+        NiioPush.presentationOptions(for: userInfo)
+    }
+
+    /// For your `UNUserNotificationCenterDelegate`'s `didReceive`: opens the
+    /// chat a tapped Niio notification is for. Before ``configure(_:tokenProvider:)``
+    /// it waits, and the chat opens once you configure. Returns false if the
+    /// notification isn't Niio's.
+    @discardableResult
+    public static func handleNotificationTap(_ userInfo: [AnyHashable: Any]) -> Bool {
+        NiioPush.handleTap(userInfo)
     }
 
     // MARK: - Internal

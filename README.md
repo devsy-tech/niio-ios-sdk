@@ -91,6 +91,70 @@ NSLayoutConstraint.activate([
 yourself (for example pushed on a navigation controller), use
 `NiioChat.makeViewController()`.
 
+## 5. Push notifications (optional)
+
+When support or the AI replies while the customer is out of the chat, their iPhone
+gets a notification; tapping it opens that chat. Niio sends it with **your app's
+Firebase project**, which passes it to Apple, so your app needs Firebase Cloud
+Messaging (most apps already have it) with your **APNs key** uploaded to Firebase
+(Firebase console → Project settings → Cloud Messaging → Apple app configuration).
+
+**In the portal** (Deploy → iOS → your widget → Notifications): upload your Firebase
+service-account key (Firebase console → Project settings → Service accounts →
+Generate new private key), turn notifications on, and choose whether they show the
+message text. **Send test notification** checks it end to end.
+
+**In your app**, three hooks:
+
+```swift
+import FirebaseMessaging
+import NiioChat
+import UserNotifications
+
+// 1. Give Niio the phone's Firebase token: at start-up, and when it changes.
+Messaging.messaging().token { token, _ in NiioChat.setPushToken(token) }
+
+extension AppDelegate: MessagingDelegate {
+    func messaging(_ messaging: Messaging, didReceiveRegistrationToken token: String?) {
+        NiioChat.setPushToken(token)
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+    // 2. While the app is open: shown unless that chat is on screen.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let info = notification.request.content.userInfo
+        if NiioChat.isNiioNotification(info) {
+            completionHandler(NiioChat.presentationOptions(for: info))
+        } else {
+            completionHandler([.banner, .sound])   // ...your own notifications
+        }
+    }
+
+    // 3. A tapped notification opens its chat.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if !NiioChat.handleNotificationTap(response.notification.request.content.userInfo) {
+            // ...your own notifications
+        }
+        completionHandler()
+    }
+}
+```
+
+- Ask for permission as you do for your other notifications
+  (`UNUserNotificationCenter.current().requestAuthorization`), and register with
+  `UIApplication.shared.registerForRemoteNotifications()`.
+- The phone is registered for the configured widget and customer after each
+  `configure`; `reset()` (sign-out) unregisters it, so the next customer doesn't get
+  the last one's replies. Call `reset()` before your app forgets the customer's
+  login, so your token provider can still answer.
+- A tap before `configure` (the customer isn't signed in yet) waits: the chat opens
+  when you configure.
+- A later reply in the same chat replaces its notification, and opening the chat
+  clears it.
+
 ## Reference
 
 | | |
@@ -99,9 +163,13 @@ yourself (for example pushed on a navigation controller), use
 | `NiioChat.configure(_:tokenProvider:)` | Call again to change widget or customer. |
 | `NiioChat.open(chatId:from:)` | `chatId` is optional (the customer's latest chat). Returns false before `configure`. |
 | `NiioChat.makeViewController(chatId:)` | The chat screen, to show yourself. |
-| `NiioChat.reset()` | Forgets the configuration and the widget's stored data, and closes the chat. |
+| `NiioChat.reset()` | Forgets the configuration and the widget's stored data, closes the chat, and unregisters the phone from push notifications. |
+| `NiioChat.setPushToken(_:)` | The phone's Firebase token. |
+| `NiioChat.presentationOptions(for:)` | How to show a Niio notification while the app is open (`willPresent`). |
+| `NiioChat.handleNotificationTap(_:)` | Opens the chat a tapped notification is for. False if it isn't Niio's. |
+| `NiioChat.isNiioNotification(_:)` | Whether a notification is Niio's. |
 | `NiioChat.isConfigured` | |
-| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.pageFailed`. |
+| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.pageFailed`, `.pushRegistered`, `.pushRegistrationFailed`. |
 
 **Look.** The chat screen's colours come from the widget's settings in the portal. It
 keeps clear of the notch, the home indicator and the keyboard. Links in replies open

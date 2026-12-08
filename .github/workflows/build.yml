@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, ios-push]
   pull_request:
   workflow_dispatch:
 
