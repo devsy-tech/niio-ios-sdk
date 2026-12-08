@@ -8,6 +8,10 @@ options:
 packages:
   NiioChat:
     path: ..
+  # Push notifications (see DemoPush.swift).
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 11.0.0
 targets:
   NiioDemo:
     type: application
@@ -16,6 +20,13 @@ targets:
     scheme: {}
     dependencies:
       - package: NiioChat
+      - package: Firebase
+        product: FirebaseMessaging
+    # Push notifications from Apple (development: Xcode-installed builds).
+    entitlements:
+      path: NiioDemo/NiioDemo.entitlements
+      properties:
+        aps-environment: development
     info:
       path: NiioDemo/Info.plist
       properties:

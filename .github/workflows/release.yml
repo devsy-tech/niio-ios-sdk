@@ -30,6 +30,20 @@ jobs:
           scripts/annotate-errors.sh xcodebuild test -scheme "$scheme" \
             -destination "id=${{ steps.sim.outputs.udid }}" -quiet
 
+      # The demo's Firebase project, for push notifications. Without the
+      # secret the demo is built without push.
+      - name: Firebase config for the demo
+        env:
+          GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST" ]; then
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > Demo/NiioDemo/GoogleService-Info.plist
+            plutil -lint Demo/NiioDemo/GoogleService-Info.plist
+            echo "::notice::Firebase config bundle ID: $(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' Demo/NiioDemo/GoogleService-Info.plist)"
+          else
+            echo "::notice::No GOOGLE_SERVICE_INFO_PLIST secret: the demo is built without push"
+          fi
+
       - name: Build the demo app
         working-directory: Demo
         run: |

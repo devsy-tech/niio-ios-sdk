@@ -4,6 +4,8 @@ import SwiftUI
 /// Niio Demo Mart: a pretend shop with a "Chat with us" button built on the SDK.
 @main
 struct NiioDemoApp: App {
+    @UIApplicationDelegateAdaptor(DemoPush.self) private var push
+
     var body: some Scene {
         WindowGroup {
             HomeView()
