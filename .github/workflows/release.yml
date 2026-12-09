@@ -55,7 +55,14 @@ jobs:
           cd build/Build/Products/Debug-iphonesimulator
           zip -qry "$GITHUB_WORKSPACE/niio-demo-mart-simulator-${{ github.ref_name }}.zip" NiioDemo.app
 
+      - name: Build the demo app for iPhones (unsigned, for Sideloadly)
+        env:
+          MARKETING_VERSION: ${{ github.ref_name }}
+        run: scripts/build-unsigned-ipa.sh "$GITHUB_WORKSPACE/niio-demo-mart-iphone-unsigned-${{ github.ref_name }}.ipa"
+
       - uses: softprops/action-gh-release@v2
         with:
-          files: niio-demo-mart-simulator-${{ github.ref_name }}.zip
+          files: |
+            niio-demo-mart-simulator-${{ github.ref_name }}.zip
+            niio-demo-mart-iphone-unsigned-${{ github.ref_name }}.ipa
           generate_release_notes: true

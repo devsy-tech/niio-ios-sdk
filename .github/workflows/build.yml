@@ -61,6 +61,13 @@ jobs:
           name: screenshots
           path: ${{ runner.temp }}/smoke/*.png
           retention-days: 14
+      - name: Build the demo app for iPhones (unsigned, for Sideloadly)
+        run: scripts/build-unsigned-ipa.sh "$RUNNER_TEMP/NiioDemo-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: niio-demo-iphone-unsigned-ipa
+          path: ${{ runner.temp }}/NiioDemo-unsigned.ipa
+          retention-days: 14
       - name: Zip the demo app (for a Mac's iOS Simulator)
         run: cd Demo/build/Build/Products/Debug-iphonesimulator && zip -qry "$RUNNER_TEMP/NiioDemo-simulator.zip" NiioDemo.app
       - uses: actions/upload-artifact@v4

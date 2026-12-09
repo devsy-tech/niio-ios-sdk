@@ -194,6 +194,14 @@ brew install xcodegen
 cd Demo && xcodegen generate && open NiioDemo.xcodeproj
 ```
 
+**On an iPhone without a paid Apple developer account:** download
+`niio-demo-mart-iphone-unsigned-<version>.ipa` from a
+[release](../../releases/latest) and install it with
+[Sideloadly](https://sideloadly.io) (Windows or Mac, iPhone on USB) and a free Apple
+ID. Then on the iPhone, trust your Apple ID once in Settings → General → VPN & Device
+Management. It runs for 7 days, then install it again. Push notifications need a paid
+account, so they won't arrive in this build.
+
 To try a widget: tap **Chat with us**, then **Scan QR code**, and scan the QR code from
 **Deploy → iOS → Show QR code** in the portal (or copy the widget link and use
 **Paste link**). **Disconnect** goes back to the setup screen.
