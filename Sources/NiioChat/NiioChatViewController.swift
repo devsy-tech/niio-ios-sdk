@@ -12,6 +12,9 @@ final class NiioChatViewController: UIViewController {
     private let tokenProvider: NiioTokenProvider
     /// The chat the page shows (it says so with "niio-widget-chat").
     private(set) var chatId: String?
+    /// What the app asked for, and an id for this one opening.
+    private var options: NiioChatOptions?
+    private var openId = UUID().uuidString
     private var webView: WKWebView!
     private var currentToken: String?
     private var refreshing = false
@@ -21,10 +24,12 @@ final class NiioChatViewController: UIViewController {
     private var failedToOpen = false
     private var closedReported = false
 
-    init(config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider, chatId: String?) {
+    init(config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider, chatId: String?,
+         options: NiioChatOptions? = nil) {
         self.config = config
         self.tokenProvider = tokenProvider
         self.chatId = chatId?.isEmpty == false ? chatId : nil
+        self.options = options
         super.init(nibName: nil, bundle: nil)
         switch config.theme {
         case .light: overrideUserInterfaceStyle = .light
@@ -85,7 +90,7 @@ final class NiioChatViewController: UIViewController {
         fetchToken(refresh: false) { [weak self] token in
             guard let self else { return }
             self.currentToken = token
-            self.webView.load(URLRequest(url: NiioWidget.url(config: self.config, token: token, chatId: self.chatId)))
+            self.loadPage(token: token)
         }
     }
 
@@ -121,12 +126,22 @@ final class NiioChatViewController: UIViewController {
         }
     }
 
-    /// Opened again for `chatId` while on screen: show that chat.
-    func show(chatId requested: String?) {
-        guard let requested, !requested.isEmpty, requested != chatId, let token = currentToken else { return }
+    /// Opened again while on screen, for another chat (a notification) or from
+    /// another place in the app: show that one.
+    func show(chatId requested: String?, options asked: NiioChatOptions? = nil) {
+        let requested = requested?.isEmpty == false ? requested : nil
+        guard asked?.json != nil || (requested != nil && requested != chatId) else { return }
         chatId = requested
-        webView.load(URLRequest(url: NiioWidget.url(config: config, token: token, chatId: requested)))
-        NiioPush.clearDelivered(chatId: requested)
+        options = asked
+        openId = UUID().uuidString
+        // Without a token yet, the page loads with these once it comes.
+        if let token = currentToken { loadPage(token: token) }
+        if let requested { NiioPush.clearDelivered(chatId: requested) }
+    }
+
+    private func loadPage(token: String) {
+        webView.load(URLRequest(url: NiioWidget.url(config: config, token: token, chatId: chatId,
+                                                    options: options, openId: openId)))
     }
 
     /// Leaves the chat, however the app showed it.
@@ -206,6 +221,8 @@ final class NiioChatViewController: UIViewController {
             let id = (body["chatId"] as? String) ?? ""
             chatId = id.isEmpty ? nil : id
             if chatId != nil { NiioPush.clearDelivered(chatId: chatId) }
+        case "niio-widget-chat-started":
+            if let event = NiioWidget.chatStarted(body) { NiioChat.emit(event) }
         default:
             break
         }
@@ -247,9 +264,12 @@ extension NiioChatViewController: WKNavigationDelegate {
         reportFailure(error)
     }
 
-    /// iOS ended the page's process (memory pressure): load it again.
+    /// iOS ended the page's process (memory pressure): load it again, on the
+    /// chat it showed, without starting another or repeating the first message.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        guard let token = currentToken else { return }
+        if chatId != nil { options = options?.afterOpening }
+        loadPage(token: token)
     }
 
     private func reportFailure(_ error: Error) {

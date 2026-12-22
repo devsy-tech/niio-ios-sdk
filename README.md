@@ -91,7 +91,50 @@ NSLayoutConstraint.activate([
 yourself (for example pushed on a navigation controller), use
 `NiioChat.makeViewController()`.
 
-## 5. Push notifications (optional)
+## 5. Open it from an order, a ticket, search... (optional)
+
+Say where the chat is opened from and what it is about, and each place gets its own
+chat and its own agent:
+
+```swift
+let options = try NiioChatOptions(
+    source: "order",
+    context: ["order_id": order.id],
+    initialMessage: "Hi, I want help with my order #\(order.number)"
+)
+NiioChat.open(options: options)
+```
+
+| Option | |
+|---|---|
+| `source` | Where in your app the chat is opened from: `order`, `ticket`, `search`... It picks the agent. |
+| `context` | What it is about, such as an order id. The agent sees it. Up to 20 short values. |
+| `newChat` | Start another chat even if the customer has one from there. |
+| `initialMessage` | Sent as the customer's own first message, once, and only in a chat where nothing has been said yet. |
+| `chatId` | Open this chat, one you kept. If it isn't this customer's any more, the other options decide. |
+
+- **Which agent answers.** In the portal, open the widget's settings → General → *Other
+  agents by source* and pick an agent for each `source` your app uses. Chats from any
+  other place go to the widget's own chat agent.
+- **Which chat opens.** The customer's latest chat with the same `source` *and* `context`,
+  so a second tap on the same order goes back to its chat. If there is none, a new one
+  starts. Without options, `open` shows the customer's newest chat, wherever it was
+  started from.
+- **`context` isn't proof.** Anyone can change what an app sends, so the agent is told
+  it is unverified. Don't let it decide what a customer may see.
+
+You don't need to keep chat ids: the same `source` and `context` find the chat again. To
+link the chat with your order or ticket on your side, listen for new chats:
+
+```swift
+NiioChat.onEvent = { event in
+    if case .chatStarted(let chatId, let source, let context) = event, source == "order" {
+        myBackend.linkChat(orderId: context["order_id"], chatId: chatId)
+    }
+}
+```
+
+## 6. Push notifications (optional)
 
 When support or the AI replies while the customer is out of the chat, their iPhone
 gets a notification; tapping it opens that chat. Niio sends it with **your app's
@@ -161,15 +204,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 |---|---|
 | `NiioChatConfig(deploymentId:widgetURL:apiURL:theme:)` | Throws if the ID isn't a UUID. `widgetURL` defaults to `https://app.niio.ai`; `apiURL` only for a non-default Niio API. |
 | `NiioChat.configure(_:tokenProvider:)` | Call again to change widget or customer. |
-| `NiioChat.open(chatId:from:)` | `chatId` is optional (the customer's latest chat). Returns false before `configure`. |
-| `NiioChat.makeViewController(chatId:)` | The chat screen, to show yourself. |
+| `NiioChat.open(chatId:from:)` | `chatId` is optional (the customer's newest chat). Returns false before `configure`. |
+| `NiioChat.open(options:from:)` | From a place in your app: `NiioChatOptions(source:context:newChat:initialMessage:chatId:)`, which throws for a `source` or `context` name that isn't letters, digits, `-`, `_` and `.`. |
+| `NiioChat.makeViewController(chatId:)`, `makeViewController(options:)` | The chat screen, to show yourself. |
 | `NiioChat.reset()` | Forgets the configuration and the widget's stored data, closes the chat, and unregisters the phone from push notifications. |
 | `NiioChat.setPushToken(_:)` | The phone's Firebase token. |
 | `NiioChat.presentationOptions(for:)` | How to show a Niio notification while the app is open (`willPresent`). |
 | `NiioChat.handleNotificationTap(_:)` | Opens the chat a tapped notification is for. False if it isn't Niio's. |
 | `NiioChat.isNiioNotification(_:)` | Whether a notification is Niio's. |
 | `NiioChat.isConfigured` | |
-| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.pageFailed`, `.pushRegistered`, `.pushRegistrationFailed`. |
+| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.chatStarted`, `.pageFailed`, `.pushRegistered`, `.pushRegistrationFailed`. |
 
 **Look.** The chat screen's colours come from the widget's settings in the portal. It
 keeps clear of the notch, the home indicator and the keyboard. Links in replies open
@@ -204,7 +248,8 @@ account, so they won't arrive in this build.
 
 To try a widget: tap **Chat with us**, then **Scan QR code**, and scan the QR code from
 **Deploy → iOS → Show QR code** in the portal (or copy the widget link and use
-**Paste link**). **Disconnect** goes back to the setup screen.
+**Paste link**). **Get help** on an order then opens that order's own chat, with
+`source: "order"`. **Disconnect** goes back to the setup screen.
 
 ## Building and releasing
 

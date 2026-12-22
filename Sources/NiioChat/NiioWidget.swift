@@ -5,15 +5,20 @@ import Foundation
 ///
 /// The page talks to its host with messages (the web embed script answers
 /// them on a website): "niio-widget-token-request" shortly before its token
-/// runs out, "niio-widget-close" from its X, and "niio-widget-chat" when it
-/// shows a chat. Loaded as the top page it posts them to itself, so a
-/// listener added to the page passes them to the app; a fresh token goes back
-/// the same way.
+/// runs out, "niio-widget-close" from its X, "niio-widget-chat" when it shows
+/// a chat and "niio-widget-chat-started" when it starts one. Loaded as the top
+/// page it posts them to itself, so a listener added to the page passes them to
+/// the app; a fresh token goes back the same way.
 enum NiioWidget {
     /// The name the page's messages arrive under (`window.webkit.messageHandlers.niio`).
     static let handlerName = "niio"
 
-    static func url(config: NiioChatConfig, token: String, chatId: String?) -> URL {
+    /// The options go in the fragment, which browsers don't send: the
+    /// customer's words and your ids stay out of server logs. `openId` differs
+    /// for each opening, so the page loads afresh; a reload keeps it, and stays
+    /// on the same chat.
+    static func url(config: NiioChatConfig, token: String, chatId: String?,
+                    options: NiioChatOptions? = nil, openId: String = "") -> URL {
         var items = [
             URLQueryItem(name: "token", value: token),
             URLQueryItem(name: "deployment", value: config.deploymentId),
@@ -23,12 +28,23 @@ enum NiioWidget {
         if let chat = chatId?.trimmingCharacters(in: .whitespacesAndNewlines), !chat.isEmpty {
             items.append(URLQueryItem(name: "chat", value: chat))
         }
+        let asked = options?.json
+        if asked != nil { items.append(URLQueryItem(name: "open", value: openId)) }
         var components = URLComponents(url: config.widgetURL.appendingPathComponent("widget"),
                                        resolvingAgainstBaseURL: false)!
         components.percentEncodedQuery = items
             .map { "\(encode($0.name))=\(encode($0.value ?? ""))" }
             .joined(separator: "&")
+        if let asked { components.percentEncodedFragment = "open=\(encode(asked))" }
         return components.url!
+    }
+
+    /// What a "niio-widget-chat-started" message says, or nil if it names no chat.
+    static func chatStarted(_ body: [String: Any]) -> NiioChatEvent? {
+        guard let id = body["chatId"] as? String, !id.isEmpty else { return nil }
+        let source = body["source"] as? String
+        return .chatStarted(chatId: id, source: source?.isEmpty == false ? source : nil,
+                            context: body["context"] as? [String: String] ?? [:])
     }
 
     /// A JWT: three dot-separated parts.
@@ -60,6 +76,9 @@ enum NiioWidget {
         if (!host) return;
         if (type === 'niio-widget-token-request' || type === 'niio-widget-close') host.postMessage({ type: type });
         else if (type === 'niio-widget-chat') host.postMessage({ type: type, chatId: String(e.data.chatId || '') });
+        else if (type === 'niio-widget-chat-started') {
+          host.postMessage({ type: type, chatId: String(e.data.chatId || ''), source: String(e.data.source || ''), context: e.data.context || {} });
+        }
       });
     })();
     """

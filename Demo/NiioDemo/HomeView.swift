@@ -18,6 +18,8 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     hero
+                    Text("Your orders").font(.headline)
+                    orders
                     Text("Shop by category").font(.headline)
                     categories
                     Text("Popular this week").font(.headline)
@@ -90,6 +92,37 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(LinearGradient(colors: [teal, teal.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// "Get help" on an order: that order's own chat, answered by the agent set
+    /// for the source "order" in the widget's settings.
+    private var orders: some View {
+        let items = [("1001", "Sourdough loaf, cold brew. On its way"), ("1002", "Avocados, 4 pack. Delivered yesterday")]
+        return VStack(spacing: 10) {
+            ForEach(items, id: \.0) { item in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Order #\(item.0)").font(.subheadline.bold())
+                        Text(item.1).font(.footnote).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("Get help") { helpWithOrder(item.0) }.font(.subheadline.bold()).tint(teal)
+                }
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    private func helpWithOrder(_ number: String) {
+        guard NiioChat.isConfigured,
+              let options = try? NiioChatOptions(source: "order", context: ["order_id": number],
+                                                 initialMessage: "Hi, I want help with my order #\(number)") else {
+            showSetup = true
+            return
+        }
+        NiioChat.open(options: options)
     }
 
     private var categories: some View {

@@ -66,6 +66,47 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertEqual(q["theme"], "system")
     }
 
+    func testOptionsGoInTheFragment() throws {
+        let config = try NiioChatConfig(deploymentId: id)
+        let options = try NiioChatOptions(source: " Order ", context: ["order_id": "5", "note": " "], newChat: true,
+                                          initialMessage: "Help with #5 & 50% off + أهلا")
+        let url = NiioWidget.url(config: config, token: "a.b.c", chatId: nil, options: options, openId: "one")
+        XCTAssertEqual(query(url)["open"], "one")
+        XCTAssertNil(query(url)["source"])
+        let fragment = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment)
+        XCTAssertTrue(fragment.hasPrefix("open=%7B"))
+        // "+" and "&" must arrive as themselves in the page.
+        XCTAssertTrue(fragment.contains("%26%2050%25%20off%20%2B%20"))
+        let json = try XCTUnwrap(fragment.dropFirst("open=".count).removingPercentEncoding)
+        let asked = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(asked["source"] as? String, "order")
+        XCTAssertEqual(asked["context"] as? [String: String], ["order_id": "5"])
+        XCTAssertEqual(asked["newChat"] as? Bool, true)
+        XCTAssertEqual(asked["message"] as? String, "Help with #5 & 50% off + أهلا")
+    }
+
+    func testNoOptionsLeaveTheURLAsItWas() throws {
+        let config = try NiioChatConfig(deploymentId: id)
+        let plain = NiioWidget.url(config: config, token: "a.b.c", chatId: "chat-1")
+        let empty = NiioWidget.url(config: config, token: "a.b.c", chatId: "chat-1", options: try NiioChatOptions(), openId: "one")
+        XCTAssertEqual(plain, empty)
+        XCTAssertNil(plain.fragment)
+    }
+
+    func testAChatStartedMessage() {
+        let event = NiioWidget.chatStarted(["chatId": "c1", "source": "order", "context": ["order_id": "5"]])
+        guard case .chatStarted(let chatId, let source, let context)? = event else { return XCTFail("no event") }
+        XCTAssertEqual(chatId, "c1")
+        XCTAssertEqual(source, "order")
+        XCTAssertEqual(context, ["order_id": "5"])
+        guard case .chatStarted(_, let none, let empty)? = NiioWidget.chatStarted(["chatId": "c1", "source": ""]) else {
+            return XCTFail("no event")
+        }
+        XCTAssertNil(none)
+        XCTAssertEqual(empty, [:])
+        XCTAssertNil(NiioWidget.chatStarted(["chatId": ""]))
+    }
+
     func testSessionTokenShape() {
         XCTAssertTrue(NiioWidget.isSessionToken("aaa.bbb.ccc"))
         XCTAssertFalse(NiioWidget.isSessionToken("aaa.bbb"))
@@ -84,6 +125,39 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertTrue(NiioWidget.listenerScript.contains("messageHandlers.niio"))
         XCTAssertTrue(NiioWidget.listenerScript.contains("niio-widget-token-request"))
         XCTAssertTrue(NiioWidget.listenerScript.contains("niio-widget-chat"))
+    }
+}
+
+final class NiioChatOptionsTests: XCTestCase {
+    func testRejectsWhatTheServerWould() throws {
+        for source in ["my order", "طلب", String(repeating: "x", count: 51)] {
+            XCTAssertThrowsError(try NiioChatOptions(source: source)) {
+                XCTAssertEqual($0 as? NiioChatError, .invalidSource)
+            }
+        }
+        let many = Dictionary(uniqueKeysWithValues: (0...20).map { ("k\($0)", "v") })
+        for context in [["order id": "5"], ["": "5"], many] {
+            XCTAssertThrowsError(try NiioChatOptions(context: context)) {
+                XCTAssertEqual($0 as? NiioChatError, .invalidContext)
+            }
+        }
+    }
+
+    func testBlankAndLongTextIsTidied() throws {
+        let options = try NiioChatOptions(source: "  ", context: ["a": String(repeating: "x", count: 600), "b": ""],
+                                          initialMessage: " \n ", chatId: " chat-1 ")
+        XCTAssertNil(options.source)
+        XCTAssertEqual(options.context.keys.sorted(), ["a"])
+        XCTAssertEqual(options.context["a"]?.count, 500)
+        XCTAssertNil(options.initialMessage)
+        XCTAssertEqual(options.chatId, "chat-1")
+        XCTAssertNil(try NiioChatOptions().json)
+    }
+
+    func testAPageLoadedAgainStartsNothing() throws {
+        let options = try NiioChatOptions(source: "order", context: ["order_id": "5"], newChat: true, initialMessage: "Hi")
+        XCTAssertEqual(options.afterOpening, try NiioChatOptions(source: "order", context: ["order_id": "5"]))
+        XCTAssertNil(try NiioChatOptions(newChat: true, initialMessage: "Hi").afterOpening.json)
     }
 }
 
