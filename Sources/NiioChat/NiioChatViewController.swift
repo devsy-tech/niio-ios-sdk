@@ -3,10 +3,18 @@ import WebKit
 
 /// The Niio chat widget, full screen in a WKWebView. See ``NiioWidget`` for
 /// how it talks to the page.
+///
+/// A screen that closed is kept for a while, with its page: a customer who
+/// comes back from a product to the same chat finds it as they left it,
+/// without loading it again.
 @MainActor
 final class NiioChatViewController: UIViewController {
     /// The chat screen while it is on screen.
     static weak var current: NiioChatViewController?
+    /// The last screen that closed, and until when it is kept.
+    private static var kept: NiioChatViewController?
+    private static var keptUntil = Date.distantPast
+    private static let keepFor: TimeInterval = 10 * 60
 
     private let config: NiioChatConfig
     private let tokenProvider: NiioTokenProvider
@@ -14,7 +22,14 @@ final class NiioChatViewController: UIViewController {
     private(set) var chatId: String?
     /// What the app asked for, and an id for this one opening.
     private var options: NiioChatOptions?
+    private var askedChatId: String?
     private var openId = UUID().uuidString
+    /// The chat that opening led to, once the page shows it: the customer may
+    /// have moved to another since.
+    private var openedOn: String?
+    private var pageFailed = false
+    /// Which ``NiioChat/configure(_:tokenProvider:)`` it was made after.
+    private let configuration = NiioChat.configuration
     private var webView: WKWebView!
     private var currentToken: String?
     private var refreshing = false
@@ -31,6 +46,7 @@ final class NiioChatViewController: UIViewController {
         self.config = config
         self.tokenProvider = tokenProvider
         self.chatId = chatId?.isEmpty == false ? chatId : nil
+        askedChatId = self.chatId
         self.options = options
         super.init(nibName: nil, bundle: nil)
         switch config.theme {
@@ -99,6 +115,12 @@ final class NiioChatViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         Self.current = self
+        if Self.kept === self { Self.kept = nil }
+        guard closedReported else { return }
+        // Back on screen after it closed.
+        closedReported = false
+        NiioChat.emit(.opened)
+        webView.evaluateJavaScript(NiioWidget.wakeScript, completionHandler: nil)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -124,6 +146,8 @@ final class NiioChatViewController: UIViewController {
         if leaving && !closedReported {
             closedReported = true
             tokenTask?.cancel()
+            refreshing = false
+            keep()
             NiioChat.emit(.closed)
             // On the next turn, when the app can show a screen of its own.
             if let event = afterClosing {
@@ -133,12 +157,62 @@ final class NiioChatViewController: UIViewController {
         }
     }
 
+    // MARK: - Kept after closing
+
+    /// Keeps the screen for a while, if its page agrees to: one with a call or
+    /// a recording going ends here.
+    private func keep() {
+        guard configuration == NiioChat.configuration, openedOn != nil, !pageFailed else { return }
+        Self.kept = self
+        Self.keptUntil = Date().addingTimeInterval(Self.keepFor)
+        webView.evaluateJavaScript(NiioWidget.sleepScript) { [weak self] answer, _ in
+            if answer as? Bool != true { self?.drop() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keepFor) { [weak self] in
+            if Date() >= Self.keptUntil { self?.drop() }
+        }
+    }
+
+    private func drop() {
+        if Self.kept === self { Self.kept = nil }
+    }
+
+    /// The kept screen, if it still shows what is asked for.
+    static func takeKept(chatId: String?, options: NiioChatOptions?) -> NiioChatViewController? {
+        guard let screen = kept else { return nil }
+        kept = nil
+        let free = screen.parent == nil && screen.presentingViewController == nil
+        return free && Date() < keptUntil && screen.shows(chatId: chatId, options: options) ? screen : nil
+    }
+
+    /// Another customer or widget: a kept screen is not theirs.
+    static func forgetKept() {
+        kept = nil
+    }
+
+    /// Whether the page already shows what is asked for: that chat, or the one
+    /// the same options led to. Never for options that start a new chat.
+    private func shows(chatId requested: String?, options asked: NiioChatOptions?) -> Bool {
+        guard configuration == NiioChat.configuration, let openedOn, let chatId else { return false }
+        return NiioWidget.isSameChat(
+            asked: (requested?.isEmpty == false ? requested : nil, asked),
+            opened: (askedChatId, options), openedOn: openedOn, onPage: chatId
+        )
+    }
+
+    /// A kept screen is the first thing to give back when memory runs short.
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        drop()
+    }
+
     /// Opened again while on screen, for another chat (a notification) or from
     /// another place in the app: show that one.
     func show(chatId requested: String?, options asked: NiioChatOptions? = nil) {
         let requested = requested?.isEmpty == false ? requested : nil
         guard asked?.json != nil || (requested != nil && requested != chatId) else { return }
         chatId = requested
+        askedChatId = requested
         options = asked
         openId = UUID().uuidString
         // Without a token yet, the page loads with these once it comes.
@@ -147,6 +221,8 @@ final class NiioChatViewController: UIViewController {
     }
 
     private func loadPage(token: String) {
+        openedOn = nil
+        pageFailed = false
         webView.load(URLRequest(url: NiioWidget.url(config: config, token: token, chatId: chatId,
                                                     options: options, openId: openId)))
     }
@@ -244,7 +320,8 @@ final class NiioChatViewController: UIViewController {
         case "niio-widget-chat":
             let id = (body["chatId"] as? String) ?? ""
             chatId = id.isEmpty ? nil : id
-            if chatId != nil { NiioPush.clearDelivered(chatId: chatId) }
+            if openedOn == nil { openedOn = chatId }
+            if chatId != nil, Self.kept !== self { NiioPush.clearDelivered(chatId: chatId) }
         case "niio-widget-chat-started":
             if let event = NiioWidget.chatStarted(body) { NiioChat.emit(event) }
         case "niio-widget-action":
@@ -295,6 +372,7 @@ extension NiioChatViewController: WKNavigationDelegate {
     /// iOS ended the page's process (memory pressure): load it again, on the
     /// chat it showed, without starting another or repeating the first message.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if Self.kept === self { return drop() }
         guard let token = currentToken else { return }
         if chatId != nil { options = options?.afterOpening }
         loadPage(token: token)
@@ -305,6 +383,7 @@ extension NiioChatViewController: WKNavigationDelegate {
         // Cancelled: a newer load, or a link sent to Safari.
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
+        pageFailed = true
         NiioChat.emit(.pageFailed("\(error.localizedDescription) (\(config.widgetURL.host ?? ""))"))
     }
 }

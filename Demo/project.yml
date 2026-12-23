@@ -1,4 +1,4 @@
-# Niio Demo Mart for iPhone. Generate the Xcode project with XcodeGen:
+# The NIIO app for iPhone. Generate the Xcode project with XcodeGen:
 #   brew install xcodegen && cd Demo && xcodegen generate && open NiioDemo.xcodeproj
 name: NiioDemo
 options:
@@ -30,7 +30,7 @@ targets:
     info:
       path: NiioDemo/Info.plist
       properties:
-        CFBundleDisplayName: Niio Demo
+        CFBundleDisplayName: NIIO
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}

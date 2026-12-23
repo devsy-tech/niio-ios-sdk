@@ -26,6 +26,10 @@ enum TappedScreen {
             }
         ))
         presenter.present(screen, animated: true)
+        // CI: launch with -returnToChat YES to go back without a tap.
+        if UserDefaults.standard.bool(forKey: "returnToChat") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { screen.rootView.onBackToChat() }
+        }
     }
 
     private static func topViewController() -> UIViewController? {

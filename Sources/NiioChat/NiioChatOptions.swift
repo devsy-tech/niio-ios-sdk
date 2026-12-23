@@ -17,7 +17,7 @@ import Foundation
 /// none.
 public struct NiioChatOptions: Sendable, Equatable {
     /// Where in your app the chat is opened from: "order", "ticket", "search"...
-    /// It picks the agent (portal: the widget's settings).
+    /// The agent reads it.
     public let source: String?
     /// What it is about, for the agent to read, such as an order id. The agent
     /// treats it as unverified: anyone can change what an app sends.

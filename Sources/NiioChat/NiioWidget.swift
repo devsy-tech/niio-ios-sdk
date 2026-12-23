@@ -75,6 +75,24 @@ enum NiioWidget {
         "window.postMessage({type:'niio-widget-token',token:\(jsString(token))},'*');"
     }
 
+    /// The screen closed: the page says whether it can be kept (niio-frontend,
+    /// src/app/widget/page.jsx). One that doesn't know how can't be.
+    static let sleepScript = "!!(window.niioWidgetPage && window.niioWidgetPage.sleep())"
+    /// The kept page is on screen again.
+    static let wakeScript = "window.niioWidgetPage && window.niioWidgetPage.wake(); null"
+
+    /// Whether a page opened one way, and now on the chat `onPage`, already
+    /// shows what is asked for: that chat, or the one the same options led to
+    /// (`openedOn`). Never for options that start a new chat.
+    static func isSameChat(asked: (chatId: String?, options: NiioChatOptions?),
+                           opened: (chatId: String?, options: NiioChatOptions?),
+                           openedOn: String, onPage: String) -> Bool {
+        let wants = asked.options?.json
+        if wants != nil, wants != opened.options?.json || asked.options?.newChat == true { return false }
+        if let chatId = asked.chatId { return chatId == onPage }
+        return opened.chatId == nil && wants == opened.options?.json && openedOn == onPage
+    }
+
     /// Passes the page's messages to the app.
     static let listenerScript = """
     (function () {

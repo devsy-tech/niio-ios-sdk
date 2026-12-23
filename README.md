@@ -94,7 +94,7 @@ yourself (for example pushed on a navigation controller), use
 ## 5. Open it from an order, a ticket, search... (optional)
 
 Say where the chat is opened from and what it is about, and each place gets its own
-chat and its own agent:
+chat:
 
 ```swift
 let options = try NiioChatOptions(
@@ -107,15 +107,12 @@ NiioChat.open(options: options)
 
 | Option | |
 |---|---|
-| `source` | Where in your app the chat is opened from: `order`, `ticket`, `search`... It picks the agent. |
+| `source` | Where in your app the chat is opened from: `order`, `ticket`, `search`... The agent sees it. |
 | `context` | What it is about, such as an order id. The agent sees it. Up to 20 short values. |
 | `newChat` | Start another chat even if the customer has one from there. |
 | `initialMessage` | Sent as the customer's own first message, once, and only in a chat where nothing has been said yet. |
 | `chatId` | Open this chat, one you kept. If it isn't this customer's any more, the other options decide. |
 
-- **Which agent answers.** In the portal, open the widget's settings → General → *Other
-  agents by source* and pick an agent for each `source` your app uses. Chats from any
-  other place go to the widget's own chat agent.
 - **Which chat opens.** The customer's latest chat with the same `source` *and* `context`,
   so a second tap on the same order goes back to its chat. If there is none, a new one
   starts. Without options, `open` shows the customer's newest chat, wherever it was
@@ -162,7 +159,10 @@ NiioChat.onEvent = { event in
 - **The chat closes first**, then your app gets the event, with its own screen back in
   front. Turn *Close the chat first* off in the portal if your app shows its screen over
   the chat.
-- **Going back.** `NiioChat.open` with the same options (or none) returns to the same chat.
+- **Going back.** Open the event's `chatId` and the customer is back in that chat as they
+  left it, without loading it again. The SDK keeps a closed chat for ten minutes, unless
+  the phone runs short of memory or a call was going on in it. After that the same chat
+  loads afresh.
 - **Names you don't know.** Ignore them: more can be added in the portal without an app
   update.
 - **Values come from the chat page.** Look the item up by its id, as you would for any
@@ -267,7 +267,7 @@ calls are turned down (iOS would otherwise stop the app).
 
 ## Demo app
 
-`Demo/` is **Niio Demo Mart**, a pretend shop with a *Chat with us* button built on
+`Demo/` is the **NIIO** app, a pretend shop with a *Chat with us* button built on
 this SDK. Its Xcode project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```bash
@@ -276,7 +276,7 @@ cd Demo && xcodegen generate && open NiioDemo.xcodeproj
 ```
 
 **On an iPhone without a paid Apple developer account:** download
-`niio-demo-mart-iphone-unsigned-<version>.ipa` from a
+`niio-iphone-unsigned-<version>.ipa` from a
 [release](../../releases/latest) and install it with
 [Sideloadly](https://sideloadly.io) (Windows or Mac, iPhone on USB) and a free Apple
 ID. Then on the iPhone, trust your Apple ID once in Settings → General → VPN & Device
@@ -288,7 +288,7 @@ To try a widget: tap **Chat with us**, then **Scan QR code**, and scan the QR co
 **Paste link**). **Get help** on an order then opens that order's own chat, with
 `source: "order"`; **Open the chat from** has the other sources, first messages and
 opening a chat by its id. A tapped card that sends an event opens a screen with the
-event's name and data. **Disconnect** goes back to the setup screen.
+event's name and data, and **Back to the chat** returns to it as it was. **Disconnect** goes back to the setup screen.
 
 ## Building and releasing
 

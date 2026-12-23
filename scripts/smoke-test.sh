@@ -2,7 +2,7 @@
 # Runs the demo app in a simulator against a stand-in widget page and checks
 # what the SDK hands the page: the URL's parameters, the message listener and
 # the bridge (the page's token request and a tapped card reaching the app).
-# Takes screenshots.
+# Then goes back to the chat, which must not load again. Takes screenshots.
 #   scripts/smoke-test.sh <simulator udid> <path to NiioDemo.app>
 set -uo pipefail
 udid="$1"
@@ -29,7 +29,7 @@ xcrun simctl terminate "$udid" ai.niio.demo || true
 # 2. Connected with a widget link: the chat opens on the stand-in page.
 payload="$(printf '{"exp":%s,"deployment_id":"1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"}' "$(( $(date +%s) + 3600 ))" | base64 | tr '+/' '-_' | tr -d '=\n')"
 link="http://localhost:8765/widget?token=ci.$payload.sig&deployment=1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed&theme=light"
-xcrun simctl launch --stdout="$out/app.log" --stderr="$out/app.err" "$udid" ai.niio.demo -widgetLink "$link" > /dev/null
+xcrun simctl launch --stdout="$out/app.log" --stderr="$out/app.err" "$udid" ai.niio.demo -widgetLink "$link" -returnToChat YES > /dev/null
 sleep 12
 xcrun simctl io "$udid" screenshot "$out/2-chat.png" > /dev/null
 # The page taps a card 14 seconds after it loaded, which closes the chat.
@@ -39,6 +39,21 @@ for _ in $(seq 20); do
 done
 sleep 1
 xcrun simctl io "$udid" screenshot "$out/3-after-tap.png" > /dev/null
+# The demo goes back to the chat 3 seconds after each tap: first to the page as
+# it was, then (it was on a call) to one loaded again.
+loads() { grep -c 'GET /report?loaded=yes' "$out/server.log"; }
+for _ in $(seq 15); do
+  grep -q 'GET /report?back=yes' "$out/server.log" && break
+  sleep 1
+done
+sleep 1
+xcrun simctl io "$udid" screenshot "$out/4-back-in-chat.png" > /dev/null
+loads_when_back="$(loads)"
+for _ in $(seq 25); do
+  [ "$(loads)" -ge 2 ] && break
+  sleep 1
+done
+loads_after_call="$(loads)"
 xcrun simctl terminate "$udid" ai.niio.demo || true
 
 # What the page reported.
@@ -65,6 +80,18 @@ expect "listener=yes"
 expect "handler=yes"
 expect "token-request=sent"
 expect "actions=1"
+expect "kept=yes"
+expect "back=yes"
+count() {
+  if [ "$2" = "$3" ]; then
+    echo "::notice::smoke ok: $1"
+  else
+    echo "::error::smoke: $1: the page loaded $2 times, expected $3"
+    fail=1
+  fi
+}
+count "back to the chat without loading it again" "$loads_when_back" 1
+count "a page with a call going isn't kept" "$loads_after_call" 2
 
 # What the app's event log said (the SDK's events).
 echo "--- app log"; cat "$out/app.log" 2>/dev/null

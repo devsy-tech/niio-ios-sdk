@@ -82,8 +82,8 @@ public enum NiioChatEvent {
     /// portal, on the agent. `chatId` is the chat it was tapped in.
     ///
     /// The chat has closed by now, unless the portal says to leave it open or
-    /// it is a screen your app placed itself. ``NiioChat/open(options:from:)``
-    /// with the same options brings the customer back to it.
+    /// it is a screen your app placed itself. ``NiioChat/open(chatId:from:)``
+    /// with this `chatId` brings the customer back to it as they left it.
     case action(name: String, data: [String: String], chatId: String?)
     /// The widget page couldn't load.
     case pageFailed(String)

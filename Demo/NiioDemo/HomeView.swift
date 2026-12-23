@@ -74,7 +74,7 @@ struct HomeView: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Niio Demo Mart").font(.title2.bold())
+                Text("NIIO").font(.title2.bold())
                 Text(settings.isConnected ? "● Chat connected" : "Chat not set up")
                     .font(.caption.bold())
                     .padding(.horizontal, 10).padding(.vertical, 4)
@@ -134,8 +134,8 @@ struct HomeView: View {
                                       initialMessage: "Hi, I want help with my order #\(number)"))
     }
 
-    // In the widget's settings each source can have its own agent. Opening from
-    // the same place again returns to its chat, so a first message is sent once.
+    // Each source has its own chat. Opening from the same place again returns to
+    // it, so a first message is sent once.
     private var places: [Place] {
         [
             Place(title: "AI assistant", detail: "Source \"ai\"",

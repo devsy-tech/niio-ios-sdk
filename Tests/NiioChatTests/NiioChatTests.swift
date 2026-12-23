@@ -123,6 +123,33 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertNil(NiioWidget.action(["name": ""], chatId: "c1"))
     }
 
+    func testWhichOpeningsAKeptPageAnswers() throws {
+        let order = try NiioChatOptions(source: "order", context: ["order_id": "5"], initialMessage: "Hi")
+        let other = try NiioChatOptions(source: "order", context: ["order_id": "6"])
+        let search = try NiioChatOptions(source: "search", newChat: true)
+        func same(_ chatId: String?, _ options: NiioChatOptions?, opened: NiioChatOptions?,
+                  openedChat: String? = nil, onPage: String = "c1") -> Bool {
+            NiioWidget.isSameChat(asked: (chatId, options), opened: (openedChat, opened), openedOn: "c1", onPage: onPage)
+        }
+        // Back to the chat an event came from, however it was opened.
+        XCTAssertTrue(same("c1", nil, opened: nil))
+        XCTAssertTrue(same("c1", nil, opened: order))
+        XCTAssertTrue(same("c1", nil, opened: search))
+        XCTAssertFalse(same("c2", nil, opened: nil))
+        // Opened again the same way.
+        XCTAssertTrue(same(nil, nil, opened: nil))
+        XCTAssertTrue(same(nil, order, opened: order))
+        XCTAssertFalse(same(nil, other, opened: order))
+        XCTAssertFalse(same(nil, nil, opened: order))
+        XCTAssertFalse(same(nil, order, opened: nil))
+        XCTAssertFalse(same(nil, nil, opened: nil, openedChat: "c1"))
+        // The customer has moved to another chat since.
+        XCTAssertFalse(same(nil, order, opened: order, onPage: "c2"))
+        XCTAssertTrue(same("c2", nil, opened: order, onPage: "c2"))
+        // A new chat each time.
+        XCTAssertFalse(same(nil, search, opened: search))
+    }
+
     func testSessionTokenShape() {
         XCTAssertTrue(NiioWidget.isSessionToken("aaa.bbb.ccc"))
         XCTAssertFalse(NiioWidget.isSessionToken("aaa.bbb"))
