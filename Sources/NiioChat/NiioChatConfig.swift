@@ -76,6 +76,15 @@ public enum NiioChatEvent {
     /// your order or ticket if you want to open that chat again by its id.
     /// `source` and `context` are the ones the chat was opened with.
     case chatStarted(chatId: String, source: String?, context: [String: String])
+    /// The customer tapped something in the chat that your app handles, such as
+    /// a product: open the screen `name` stands for, with `data` (its id...).
+    /// Which cards do this, their names and their data are set in the Niio
+    /// portal, on the agent. `chatId` is the chat it was tapped in.
+    ///
+    /// The chat has closed by now, unless the portal says to leave it open or
+    /// it is a screen your app placed itself. ``NiioChat/open(options:from:)``
+    /// with the same options brings the customer back to it.
+    case action(name: String, data: [String: String], chatId: String?)
     /// The widget page couldn't load.
     case pageFailed(String)
     /// This phone is registered with Niio for push notifications.

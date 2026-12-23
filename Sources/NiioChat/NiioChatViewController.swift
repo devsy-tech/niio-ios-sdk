@@ -23,6 +23,8 @@ final class NiioChatViewController: UIViewController {
     /// The first token failed before the screen finished appearing.
     private var failedToOpen = false
     private var closedReported = false
+    /// What the customer tapped, told to the app once this screen has gone.
+    private var afterClosing: NiioChatEvent?
 
     init(config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider, chatId: String?,
          options: NiioChatOptions? = nil) {
@@ -123,6 +125,11 @@ final class NiioChatViewController: UIViewController {
             closedReported = true
             tokenTask?.cancel()
             NiioChat.emit(.closed)
+            // On the next turn, when the app can show a screen of its own.
+            if let event = afterClosing {
+                afterClosing = nil
+                DispatchQueue.main.async { NiioChat.emit(event) }
+            }
         }
     }
 
@@ -144,12 +151,29 @@ final class NiioChatViewController: UIViewController {
                                                     options: options, openId: openId)))
     }
 
-    /// Leaves the chat, however the app showed it.
-    func close() {
+    /// Leaves the chat, however the app showed it. False if the app placed it
+    /// where it can't leave by itself (a tab, for example).
+    @discardableResult
+    func close() -> Bool {
         if let navigation = navigationController, navigation.viewControllers.first !== self {
             navigation.popViewController(animated: true)
-        } else if presentingViewController != nil {
-            (navigationController ?? self).dismiss(animated: true)
+        } else if let presenter = presentingViewController {
+            // From the presenter: with anything this screen itself presents.
+            presenter.dismiss(animated: true)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    /// Tells the app what the customer tapped, after leaving the chat if asked to.
+    private func tell(_ event: NiioChatEvent, closing: Bool) {
+        guard closing else { return NiioChat.emit(event) }
+        guard afterClosing == nil, !closedReported else { return }
+        afterClosing = event
+        if !close() {
+            afterClosing = nil
+            NiioChat.emit(event)
         }
     }
 
@@ -223,6 +247,10 @@ final class NiioChatViewController: UIViewController {
             if chatId != nil { NiioPush.clearDelivered(chatId: chatId) }
         case "niio-widget-chat-started":
             if let event = NiioWidget.chatStarted(body) { NiioChat.emit(event) }
+        case "niio-widget-action":
+            if let event = NiioWidget.action(body, chatId: chatId) {
+                tell(event, closing: body["closeChat"] as? Bool ?? true)
+            }
         default:
             break
         }

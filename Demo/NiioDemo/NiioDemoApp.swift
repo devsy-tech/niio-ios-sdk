@@ -22,7 +22,23 @@ enum DemoStartup {
     static func run() {
         guard !done else { return }
         done = true
-        NiioChat.onEvent = { EventLog.shared.add(describe($0)) }
+        NiioChat.onEvent = { event in
+            EventLog.shared.add(describe(event))
+            switch event {
+            case .opened:
+                TappedScreen.chatIsOpen = true
+            case .closed:
+                TappedScreen.chatIsOpen = false
+            case .chatStarted(let chatId, _, _):
+                // An app keeps this with its order or ticket, to open that chat again.
+                DemoSettings.shared.lastChatId = chatId
+            case .action(let name, let data, let chatId):
+                // A tapped card: open the screen its name stands for.
+                TappedScreen.show(name: name, data: data, chatId: chatId)
+            default:
+                break
+            }
+        }
         DemoSettings.shared.configureNiio()
 
         // CI and quick tests: launch with -widgetLink "<portal widget link>"

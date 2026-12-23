@@ -134,7 +134,43 @@ NiioChat.onEvent = { event in
 }
 ```
 
-## 6. Push notifications (optional)
+## 6. Open your screens from the chat (optional)
+
+The product and restaurant cards the agent shows can open a screen of your app. In the
+portal, open the agent → **Tools → Tool Display → Carousels → When a customer taps a
+card** → *Send an event*, and set:
+
+- **Event name**, such as `open_product`: your app decides which screen that is.
+- **Data**: names of your choosing, each filled from a field of the tapped item (its id,
+  its restaurant's id...) or with the same text every time. Values arrive as text.
+
+Your app hears it as an event (`NiioChat.onEvent` holds one listener, so handle every event you use in
+the same one):
+
+```swift
+NiioChat.onEvent = { event in
+    if case .action(let name, let data, _) = event {
+        switch name {
+        case "open_product": openProduct(data["product_id"])
+        case "open_restaurant": openRestaurant(data["restaurant_id"])
+        default: break
+        }
+    }
+}
+```
+
+- **The chat closes first**, then your app gets the event, with its own screen back in
+  front. Turn *Close the chat first* off in the portal if your app shows its screen over
+  the chat.
+- **Going back.** `NiioChat.open` with the same options (or none) returns to the same chat.
+- **Names you don't know.** Ignore them: more can be added in the portal without an app
+  update.
+- **Values come from the chat page.** Look the item up by its id, as you would for any
+  link into your app; don't take a price or a permission from them.
+- A card can also open a link instead: a web page, a phone number (`tel:`) or your app's
+  own scheme. Those need no code here.
+
+## 7. Push notifications (optional)
 
 When support or the AI replies while the customer is out of the chat, their iPhone
 gets a notification; tapping it opens that chat. Niio sends it with **your app's
@@ -207,13 +243,14 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 | `NiioChat.open(chatId:from:)` | `chatId` is optional (the customer's newest chat). Returns false before `configure`. |
 | `NiioChat.open(options:from:)` | From a place in your app: `NiioChatOptions(source:context:newChat:initialMessage:chatId:)`, which throws for a `source` or `context` name that isn't letters, digits, `-`, `_` and `.`. |
 | `NiioChat.makeViewController(chatId:)`, `makeViewController(options:)` | The chat screen, to show yourself. |
+| `NiioChat.close()` | Closes the chat if it is open. |
 | `NiioChat.reset()` | Forgets the configuration and the widget's stored data, closes the chat, and unregisters the phone from push notifications. |
 | `NiioChat.setPushToken(_:)` | The phone's Firebase token. |
 | `NiioChat.presentationOptions(for:)` | How to show a Niio notification while the app is open (`willPresent`). |
 | `NiioChat.handleNotificationTap(_:)` | Opens the chat a tapped notification is for. False if it isn't Niio's. |
 | `NiioChat.isNiioNotification(_:)` | Whether a notification is Niio's. |
 | `NiioChat.isConfigured` | |
-| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.chatStarted`, `.pageFailed`, `.pushRegistered`, `.pushRegistrationFailed`. |
+| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.chatStarted`, `.action`, `.pageFailed`, `.pushRegistered`, `.pushRegistrationFailed`. |
 
 **Look.** The chat screen's colours come from the widget's settings in the portal. It
 keeps clear of the notch, the home indicator and the keyboard. Links in replies open
@@ -249,7 +286,9 @@ account, so they won't arrive in this build.
 To try a widget: tap **Chat with us**, then **Scan QR code**, and scan the QR code from
 **Deploy → iOS → Show QR code** in the portal (or copy the widget link and use
 **Paste link**). **Get help** on an order then opens that order's own chat, with
-`source: "order"`. **Disconnect** goes back to the setup screen.
+`source: "order"`; **Open the chat from** has the other sources, first messages and
+opening a chat by its id. A tapped card that sends an event opens a screen with the
+event's name and data. **Disconnect** goes back to the setup screen.
 
 ## Building and releasing
 

@@ -52,6 +52,7 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertEqual(q["token"], "a.b+c/d=.e")
         XCTAssertEqual(q["deployment"], id)
         XCTAssertEqual(q["theme"], "dark")
+        XCTAssertEqual(q["actions"], "1")
         XCTAssertEqual(q["apiUrl"], "https://api.example.com")
         XCTAssertEqual(q["chat"], "chat-1")
         // "+" must arrive as "+", not as a space.
@@ -105,6 +106,21 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertNil(none)
         XCTAssertEqual(empty, [:])
         XCTAssertNil(NiioWidget.chatStarted(["chatId": ""]))
+    }
+
+    func testATappedCard() {
+        let body: [String: Any] = ["name": "open_product", "data": ["product_id": "42", "odd": 1]]
+        guard case .action(let name, let data, let chatId)? = NiioWidget.action(body, chatId: "c1") else {
+            return XCTFail("no event")
+        }
+        XCTAssertEqual(name, "open_product")
+        XCTAssertEqual(data, ["product_id": "42"])
+        XCTAssertEqual(chatId, "c1")
+        guard case .action(_, let none, nil)? = NiioWidget.action(["name": "go"], chatId: nil) else {
+            return XCTFail("no event")
+        }
+        XCTAssertEqual(none, [:])
+        XCTAssertNil(NiioWidget.action(["name": ""], chatId: "c1"))
     }
 
     func testSessionTokenShape() {

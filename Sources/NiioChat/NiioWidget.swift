@@ -6,9 +6,10 @@ import Foundation
 /// The page talks to its host with messages (the web embed script answers
 /// them on a website): "niio-widget-token-request" shortly before its token
 /// runs out, "niio-widget-close" from its X, "niio-widget-chat" when it shows
-/// a chat and "niio-widget-chat-started" when it starts one. Loaded as the top
-/// page it posts them to itself, so a listener added to the page passes them to
-/// the app; a fresh token goes back the same way.
+/// a chat, "niio-widget-chat-started" when it starts one and
+/// "niio-widget-action" when the customer taps something the app handles.
+/// Loaded as the top page it posts them to itself, so a listener added to the
+/// page passes them to the app; a fresh token goes back the same way.
 enum NiioWidget {
     /// The name the page's messages arrive under (`window.webkit.messageHandlers.niio`).
     static let handlerName = "niio"
@@ -23,6 +24,8 @@ enum NiioWidget {
             URLQueryItem(name: "token", value: token),
             URLQueryItem(name: "deployment", value: config.deploymentId),
             URLQueryItem(name: "theme", value: config.theme.rawValue),
+            // This SDK hears taps on cards ("niio-widget-action").
+            URLQueryItem(name: "actions", value: "1"),
         ]
         if let api = config.apiURL { items.append(URLQueryItem(name: "apiUrl", value: api.absoluteString)) }
         if let chat = chatId?.trimmingCharacters(in: .whitespacesAndNewlines), !chat.isEmpty {
@@ -45,6 +48,13 @@ enum NiioWidget {
         let source = body["source"] as? String
         return .chatStarted(chatId: id, source: source?.isEmpty == false ? source : nil,
                             context: body["context"] as? [String: String] ?? [:])
+    }
+
+    /// What a "niio-widget-action" message says, or nil if it has no name.
+    static func action(_ body: [String: Any], chatId: String?) -> NiioChatEvent? {
+        guard let name = body["name"] as? String, !name.isEmpty else { return nil }
+        let data = (body["data"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+        return .action(name: name, data: data, chatId: chatId)
     }
 
     /// A JWT: three dot-separated parts.
@@ -78,6 +88,8 @@ enum NiioWidget {
         else if (type === 'niio-widget-chat') host.postMessage({ type: type, chatId: String(e.data.chatId || '') });
         else if (type === 'niio-widget-chat-started') {
           host.postMessage({ type: type, chatId: String(e.data.chatId || ''), source: String(e.data.source || ''), context: e.data.context || {} });
+        } else if (type === 'niio-widget-action') {
+          host.postMessage({ type: type, name: String(e.data.name || ''), data: e.data.data || {}, closeChat: e.data.closeChat !== false });
         }
       });
     })();

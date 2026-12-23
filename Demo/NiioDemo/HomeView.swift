@@ -1,6 +1,14 @@
 import NiioChat
 import SwiftUI
 
+/// A place in an app that opens the chat, and what it tells the SDK.
+private struct Place: Identifiable {
+    let title: String
+    let detail: String
+    let options: NiioChatOptions?
+    var id: String { title }
+}
+
 /// The demo store's home screen. "Chat with us" opens the setup screen until
 /// the chat is connected, and the chat itself after that.
 struct HomeView: View {
@@ -9,6 +17,7 @@ struct HomeView: View {
     @State private var openChatAfterSetup = false
     @State private var confirmDisconnect = false
     @State private var sceneryTapped = false
+    @State private var noChatYet = false
 
     private let teal = Color(red: 0x0F / 255, green: 0x76 / 255, blue: 0x6E / 255)
 
@@ -20,6 +29,8 @@ struct HomeView: View {
                     hero
                     Text("Your orders").font(.headline)
                     orders
+                    Text("Open the chat from").font(.headline)
+                    placeList
                     Text("Shop by category").font(.headline)
                     categories
                     Text("Popular this week").font(.headline)
@@ -53,6 +64,9 @@ struct HomeView: View {
             Text("The app forgets its token and API key. Chat with us will ask you to connect again.")
         }
         .alert("This is a demo store: try Chat with us", isPresented: $sceneryTapped) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert("No chat was started yet: open one of the others first", isPresented: $noChatYet) {
             Button("OK", role: .cancel) {}
         }
     }
@@ -116,13 +130,59 @@ struct HomeView: View {
     }
 
     private func helpWithOrder(_ number: String) {
-        guard NiioChat.isConfigured,
-              let options = try? NiioChatOptions(source: "order", context: ["order_id": number],
-                                                 initialMessage: "Hi, I want help with my order #\(number)") else {
-            showSetup = true
-            return
+        openChat(try? NiioChatOptions(source: "order", context: ["order_id": number],
+                                      initialMessage: "Hi, I want help with my order #\(number)"))
+    }
+
+    // In the widget's settings each source can have its own agent. Opening from
+    // the same place again returns to its chat, so a first message is sent once.
+    private var places: [Place] {
+        [
+            Place(title: "AI assistant", detail: "Source \"ai\"",
+                  options: try? NiioChatOptions(source: "ai")),
+            Place(title: "Search for pizza", detail: "Source \"search\": a new chat each time, starting with the search",
+                  options: try? NiioChatOptions(source: "search", newChat: true, initialMessage: "pizza")),
+            Place(title: "Live chat support", detail: "Source \"live_chat\", with a first message",
+                  options: try? NiioChatOptions(source: "live_chat", initialMessage: "Connect me to a live agent")),
+            Place(title: "Report an issue", detail: "Source \"report\", with a first message",
+                  options: try? NiioChatOptions(source: "report", initialMessage: "I would like to report an issue")),
+            Place(title: "Support ticket #501", detail: "Source \"ticket\", with the ticket's id",
+                  options: try? NiioChatOptions(source: "ticket", context: ["ticket_id": "501"])),
+            Place(title: "The last chat started", detail: "Opened by its chat id", options: lastChat),
+        ]
+    }
+
+    private var lastChat: NiioChatOptions? {
+        guard !settings.lastChatId.isEmpty else { return nil }
+        return try? NiioChatOptions(chatId: settings.lastChatId)
+    }
+
+    private var placeList: some View {
+        VStack(spacing: 10) {
+            ForEach(places) { place in
+                Button { openChat(place.options) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(place.title).font(.subheadline.bold()).foregroundColor(.primary)
+                        Text(place.detail).font(.footnote).foregroundColor(.secondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
         }
-        NiioChat.open(options: options)
+    }
+
+    private func openChat(_ options: NiioChatOptions?) {
+        if !NiioChat.isConfigured {
+            showSetup = true
+        } else if let options {
+            NiioChat.open(options: options)
+        } else {
+            noChatYet = true
+        }
     }
 
     private var categories: some View {

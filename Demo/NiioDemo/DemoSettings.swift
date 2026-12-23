@@ -21,6 +21,8 @@ final class DemoSettings: ObservableObject {
     @Published var clientUserId: String { didSet { store.set(clientUserId, forKey: "clientUserId") } }
     @Published var expiresMinutes: Int { didSet { store.set(expiresMinutes, forKey: "expiresMinutes") } }
     @Published var pastedToken: String { didSet { store.set(pastedToken, forKey: "pastedToken") } }
+    /// The last chat that was started, to open it again by its id.
+    @Published var lastChatId: String { didSet { store.set(lastChatId, forKey: "lastChatId") } }
     /// Set once the chat is connected (QR, link or by hand); Disconnect clears it.
     @Published var connected: Bool { didSet { store.set(connected, forKey: "connected") } }
 
@@ -34,6 +36,7 @@ final class DemoSettings: ObservableObject {
         clientUserId = store.string(forKey: "clientUserId") ?? ""
         expiresMinutes = store.object(forKey: "expiresMinutes") as? Int ?? 5
         pastedToken = store.string(forKey: "pastedToken") ?? ""
+        lastChatId = store.string(forKey: "lastChatId") ?? ""
         connected = store.bool(forKey: "connected")
     }
 
@@ -123,6 +126,7 @@ final class DemoSettings: ObservableObject {
         connected = false
         pastedToken = ""
         apiKey = ""
+        lastChatId = ""
         EventLog.shared.add("Chat disconnected")
     }
 

@@ -73,6 +73,11 @@ public enum NiioChat {
         return true
     }
 
+    /// Closes the chat if it is open.
+    public static func close() {
+        NiioChatViewController.current?.close()
+    }
+
     /// The chat screen, for apps that show it themselves (pushed on a
     /// navigation controller, for example). Nil before ``configure(_:tokenProvider:)``.
     public static func makeViewController(chatId: String? = nil) -> UIViewController? {

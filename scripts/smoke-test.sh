@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the demo app in a simulator against a stand-in widget page and checks
 # what the SDK hands the page: the URL's parameters, the message listener and
-# the bridge (the page's token request reaching the app). Takes screenshots.
+# the bridge (the page's token request and a tapped card reaching the app).
+# Takes screenshots.
 #   scripts/smoke-test.sh <simulator udid> <path to NiioDemo.app>
 set -uo pipefail
 udid="$1"
@@ -31,6 +32,13 @@ link="http://localhost:8765/widget?token=ci.$payload.sig&deployment=1b9d6bcd-bbf
 xcrun simctl launch --stdout="$out/app.log" --stderr="$out/app.err" "$udid" ai.niio.demo -widgetLink "$link" > /dev/null
 sleep 12
 xcrun simctl io "$udid" screenshot "$out/2-chat.png" > /dev/null
+# The page taps a card 14 seconds after it loaded, which closes the chat.
+for _ in $(seq 20); do
+  grep -q "Tapped: " "$out/app.log" 2>/dev/null && break
+  sleep 1
+done
+sleep 1
+xcrun simctl io "$udid" screenshot "$out/3-after-tap.png" > /dev/null
 xcrun simctl terminate "$udid" ai.niio.demo || true
 
 # What the page reported.
@@ -56,10 +64,12 @@ expect "theme=light"
 expect "listener=yes"
 expect "handler=yes"
 expect "token-request=sent"
+expect "actions=1"
 
 # What the app's event log said (the SDK's events).
 echo "--- app log"; cat "$out/app.log" 2>/dev/null
-for line in "Chat connected" "Chat opened" "Token received" "Widget asked for a new token: sent"; do
+for line in "Chat connected" "Chat opened" "Token received" "Widget asked for a new token: sent" \
+  "Chat closed" 'Tapped: open_product \["product_id": "42"\]'; do
   if grep -q "NiioDemo: .*$line\|NiioDemo: $line" "$out/app.log" 2>/dev/null; then
     echo "::notice::smoke ok: app logged \"$line\""
   else
@@ -67,6 +77,11 @@ for line in "Chat connected" "Chat opened" "Token received" "Widget asked for a 
     fail=1
   fi
 done
+# The chat has to be gone before the app is told, so it can show its own screen.
+if ! awk '/Chat closed/ { closed = NR } /Tapped: / { exit !(closed && closed < NR) }' "$out/app.log" 2>/dev/null; then
+  echo "::error::smoke: the app heard the tap before the chat closed"
+  fail=1
+fi
 if [ "$fail" != 0 ]; then
   echo "::error::server log: $(tail -c 600 "$out/server.log" | tr '\n' ' ')"
 fi

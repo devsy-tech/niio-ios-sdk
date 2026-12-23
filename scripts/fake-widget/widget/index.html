@@ -29,6 +29,7 @@
   report('deployment', q.get('deployment') || 'missing');
   report('theme', q.get('theme') || 'missing');
   report('chat', q.get('chat') || 'none');
+  report('actions', q.get('actions') || 'none');
   report('listener', window.__niioIOS ? 'yes' : 'no');
   var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.niio;
   report('handler', handler ? 'yes' : 'no');
@@ -41,6 +42,11 @@
     window.postMessage({ type: 'niio-widget-token-request' }, '*');
     report('token-request', 'sent');
   }, 1500);
+  // A tapped card, after the test's screenshot of this page: the app closes the
+  // chat, then hears what was tapped.
+  setTimeout(function () {
+    window.postMessage({ type: 'niio-widget-action', name: 'open_product', data: { product_id: '42' }, closeChat: true }, '*');
+  }, 14000);
 </script>
 </body>
 </html>
