@@ -129,7 +129,7 @@ struct ScannerSheet: View {
                 if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                     QRScanner(onCode: onCode).ignoresSafeArea()
                 } else {
-                    Text("This device can't scan here (it needs a camera, and camera access for Niio Demo). Use Paste link.")
+                    Text("This device can't scan here (it needs a camera, and camera access for NIIO). Use Paste link.")
                         .multilineTextAlignment(.center).padding()
                 }
             }

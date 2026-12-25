@@ -17,10 +17,12 @@ import os
 @MainActor
 public enum NiioChat {
     /// This SDK's version.
-    public static let version = "1.1.0"
+    public static let version = "1.2.1"
 
     static private(set) var config: NiioChatConfig?
     static private(set) var tokenProvider: NiioTokenProvider?
+    /// Counts ``configure(_:tokenProvider:)`` and ``reset()``: a chat kept from before one isn't shown after it.
+    static private(set) var configuration = 0
 
     /// Hears what happens in the chat (on the main thread).
     public static var onEvent: ((NiioChatEvent) -> Void)?
@@ -32,26 +34,44 @@ public enum NiioChat {
     public static func configure(_ config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider) {
         self.config = config
         self.tokenProvider = tokenProvider
+        configuration += 1
+        NiioChatViewController.forgetKept()
         NiioPush.register()
         // A notification was tapped before the app configured: open it now.
         DispatchQueue.main.async { NiioPush.openPending() }
     }
 
     /// Opens the chat full screen: `chatId` (from a notification), or the
-    /// customer's latest. Presented from `presenter`, or from the app's
+    /// customer's newest. Presented from `presenter`, or from the app's
     /// top-most screen. Returns false (and opens nothing) before ``configure(_:tokenProvider:)``.
+    ///
+    /// A chat that closed in the last ten minutes comes back as the customer
+    /// left it, without loading again: with its `chatId`, or opened the way it
+    /// was then.
     @discardableResult
     public static func open(chatId: String? = nil, from presenter: UIViewController? = nil) -> Bool {
+        open(chatId: chatId, options: nil, from: presenter)
+    }
+
+    /// Opens the chat from a place in your app: an order, a ticket, search...
+    /// See ``NiioChatOptions``. While the chat is on screen it moves to that
+    /// chat. Returns false (and opens nothing) before ``configure(_:tokenProvider:)``.
+    @discardableResult
+    public static func open(options: NiioChatOptions, from presenter: UIViewController? = nil) -> Bool {
+        open(chatId: options.chatId, options: options, from: presenter)
+    }
+
+    private static func open(chatId: String?, options: NiioChatOptions?, from presenter: UIViewController?) -> Bool {
         guard isConfigured else {
             logger.warning("Call NiioChat.configure(...) before opening the chat")
             return false
         }
         // One chat screen: opening another chat while it shows reuses it.
         if let showing = NiioChatViewController.current {
-            showing.show(chatId: chatId)
+            showing.show(chatId: chatId, options: options)
             return true
         }
-        guard let screen = makeViewController(chatId: chatId),
+        guard let screen = makeScreen(chatId: chatId, options: options),
               let from = presenter ?? topViewController() else {
             logger.warning("No screen to present the chat from")
             return false
@@ -61,11 +81,26 @@ public enum NiioChat {
         return true
     }
 
+    /// Closes the chat if it is open.
+    public static func close() {
+        NiioChatViewController.current?.close()
+    }
+
     /// The chat screen, for apps that show it themselves (pushed on a
     /// navigation controller, for example). Nil before ``configure(_:tokenProvider:)``.
     public static func makeViewController(chatId: String? = nil) -> UIViewController? {
+        makeScreen(chatId: chatId, options: nil)
+    }
+
+    /// The same, opened with `options`.
+    public static func makeViewController(options: NiioChatOptions) -> UIViewController? {
+        makeScreen(chatId: options.chatId, options: options)
+    }
+
+    private static func makeScreen(chatId: String?, options: NiioChatOptions?) -> UIViewController? {
         guard let config, let tokenProvider else { return nil }
-        return NiioChatViewController(config: config, tokenProvider: tokenProvider, chatId: chatId)
+        if let kept = NiioChatViewController.takeKept(chatId: chatId, options: options) { return kept }
+        return NiioChatViewController(config: config, tokenProvider: tokenProvider, chatId: chatId, options: options)
     }
 
     /// Forgets the configuration and what the widget stored on the phone,
@@ -81,6 +116,8 @@ public enum NiioChat {
         NiioPush.pendingChatId = nil
         config = nil
         tokenProvider = nil
+        configuration += 1
+        NiioChatViewController.forgetKept()
         NiioChatViewController.current?.close()
         if let host { clearStoredData(host: host) }
     }

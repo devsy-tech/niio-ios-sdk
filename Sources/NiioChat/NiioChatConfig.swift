@@ -71,6 +71,20 @@ public enum NiioChatEvent {
     case tokenReceived(refresh: Bool)
     /// The token provider failed. The first time, the chat closes.
     case tokenFailed(refresh: Bool, error: Error)
+    /// A new chat was started, by your ``NiioChatOptions``, by the chat's own
+    /// "New chat" button, or because the customer had none. Keep `chatId` with
+    /// your order or ticket if you want to open that chat again by its id.
+    /// `source` and `context` are the ones the chat was opened with.
+    case chatStarted(chatId: String, source: String?, context: [String: String])
+    /// The customer tapped something in the chat that your app handles, such as
+    /// a product: open the screen `name` stands for, with `data` (its id...).
+    /// Which cards do this, their names and their data are set in the Niio
+    /// portal, on the agent. `chatId` is the chat it was tapped in.
+    ///
+    /// The chat has closed by now, unless the portal says to leave it open or
+    /// it is a screen your app placed itself. ``NiioChat/open(chatId:from:)``
+    /// with this `chatId` brings the customer back to it as they left it.
+    case action(name: String, data: [String: String], chatId: String?)
     /// The widget page couldn't load.
     case pageFailed(String)
     /// This phone is registered with Niio for push notifications.
@@ -85,6 +99,8 @@ public enum NiioChatError: Error, LocalizedError, Equatable {
     case invalidWidgetURL
     case invalidAPIURL
     case notASessionToken
+    case invalidSource
+    case invalidContext
 
     public var errorDescription: String? {
         switch self {
@@ -92,6 +108,9 @@ public enum NiioChatError: Error, LocalizedError, Equatable {
         case .invalidWidgetURL: return "widgetURL must be an http(s) URL"
         case .invalidAPIURL: return "apiURL must be an http(s) URL"
         case .notASessionToken: return "The token provider didn't return a session token"
+        case .invalidSource: return "source must be up to 50 letters, digits, '-', '_' or '.'"
+        case .invalidContext:
+            return "context can have up to 20 entries, with names of up to 64 letters, digits, '-', '_' or '.'"
         }
     }
 }

@@ -13,10 +13,10 @@
 </head>
 <body>
 <h1>Stand-in Niio widget (CI)</h1>
-<p>Loaded by the iOS SDK in the simulator. It reports what it sees to the CI server.</p>
+<p>Loaded by the SDK in CI. It reports what it sees to the CI server.</p>
 <ul id="list"></ul>
 <script>
-  // Used only by the iOS SDK's CI: checks what the SDK passes to the widget page.
+  // Used only by the SDK's CI: checks what the SDK passes to the widget page.
   var list = document.getElementById('list');
   function report(name, value) {
     var li = document.createElement('li');
@@ -25,10 +25,12 @@
     fetch('/report?' + encodeURIComponent(name) + '=' + encodeURIComponent(value)).catch(function () {});
   }
   var q = new URLSearchParams(location.search);
+  report('loaded', 'yes');
   report('token', q.get('token') ? 'present' : 'missing');
   report('deployment', q.get('deployment') || 'missing');
   report('theme', q.get('theme') || 'missing');
   report('chat', q.get('chat') || 'none');
+  report('actions', q.get('actions') || 'none');
   report('listener', window.__niioIOS ? 'yes' : 'no');
   var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.niio;
   report('handler', handler ? 'yes' : 'no');
@@ -36,11 +38,33 @@
     if (e.data && e.data.type === 'niio-widget-token') report('new-token', 'received');
   });
   // What the real widget does: say which chat it shows, ask for a token.
+  window.__niioChatShown = 'ci-chat-1';
   window.postMessage({ type: 'niio-widget-chat', chatId: 'ci-chat-1' }, '*');
   setTimeout(function () {
     window.postMessage({ type: 'niio-widget-token-request' }, '*');
     report('token-request', 'sent');
   }, 1500);
+  // A tapped card, after the test's screenshot of this page: the app closes the
+  // chat, then hears what was tapped.
+  function tap() {
+    window.postMessage({ type: 'niio-widget-action', name: 'open_product', data: { product_id: '42' }, closeChat: true }, '*');
+  }
+  setTimeout(tap, 14000);
+  // Once the chat closes, the SDK asks whether this page can be kept. The first
+  // time it can, and comes back without loading again. Then a card is tapped
+  // with a call going, and the page has to end: coming back loads it again.
+  var onCall = false;
+  window.niioWidgetPage = {
+    sleep: function () {
+      if (!onCall) report('kept', 'yes');
+      return !onCall;
+    },
+    wake: function () {
+      report('back', 'yes');
+      onCall = true;
+      setTimeout(tap, 4000);
+    }
+  };
 </script>
 </body>
 </html>

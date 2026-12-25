@@ -71,6 +71,9 @@ func describe(_ event: NiioChatEvent) -> String {
     case .tokenReceived(let refresh): return refresh ? "Widget asked for a new token: sent" : "Token received"
     case .tokenFailed(let refresh, let error):
         return "\(refresh ? "Token refresh" : "Token") failed: \(error.localizedDescription)"
+    case .chatStarted(let chatId, let source, let context):
+        return "Chat started: \(chatId), from \(source ?? "no source") \(context.isEmpty ? "" : "\(context)")"
+    case .action(let name, let data, _): return "Tapped: \(name) \(data.isEmpty ? "" : "\(data)")"
     case .pageFailed(let description): return "Page failed: \(description)"
     case .pushRegistered: return "Registered for push notifications"
     case .pushRegistrationFailed(let error): return "Push registration failed: \(error.localizedDescription)"
