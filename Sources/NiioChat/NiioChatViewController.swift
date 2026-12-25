@@ -1,8 +1,9 @@
 import UIKit
 import WebKit
 
-/// The Niio chat widget, full screen in a WKWebView. See ``NiioWidget`` for
-/// how it talks to the page.
+/// The Niio chat widget in a WKWebView: on a panel over the app
+/// (``ChatSheet``), or filling a screen the app shows itself. See
+/// ``NiioWidget`` for how it talks to the page.
 ///
 /// A screen that closed is kept for a while, with its page: a customer who
 /// comes back from a product to the same chat finds it as they left it,
@@ -31,6 +32,15 @@ final class NiioChatViewController: UIViewController {
     /// Which ``NiioChat/configure(_:tokenProvider:)`` it was made after.
     private let configuration = NiioChat.configuration
     private var webView: WKWebView!
+    /// ``NiioChat/open(chatId:from:)`` shows the chat on a panel;
+    /// ``NiioChat/makeViewController(chatId:)`` doesn't.
+    private let onPanel: Bool
+    private var sheet: ChatSheet?
+    /// The panel is on its way out; the screen goes once it is gone.
+    private var leavingPanel = false
+    private let waiting = UIActivityIndicatorView(style: .medium)
+    /// The kept page was moved to another chat, which wakes it as well.
+    private var awake = false
     private var currentToken: String?
     private var refreshing = false
     private var tokenTask: Task<Void, Never>?
@@ -42,8 +52,9 @@ final class NiioChatViewController: UIViewController {
     private var afterClosing: NiioChatEvent?
 
     init(config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider, chatId: String?,
-         options: NiioChatOptions? = nil) {
+         options: NiioChatOptions? = nil, onPanel: Bool = false) {
         self.config = config
+        self.onPanel = onPanel
         self.tokenProvider = tokenProvider
         self.chatId = chatId?.isEmpty == false ? chatId : nil
         askedChatId = self.chatId
@@ -61,13 +72,13 @@ final class NiioChatViewController: UIViewController {
 
     private static let background = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0x09 / 255, green: 0x09 / 255, blue: 0x0B / 255, alpha: 1)
+            // The widget page's own (niio-frontend, src/lib/web-widget-theme.js).
+            ? UIColor(red: 0x20 / 255, green: 0x21 / 255, blue: 0x23 / 255, alpha: 1)
             : .white
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Self.background
 
         let contents = WKUserContentController()
         contents.addUserScript(WKUserScript(source: NiioWidget.listenerScript,
@@ -85,8 +96,6 @@ final class NiioChatViewController: UIViewController {
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
-        web.backgroundColor = Self.background
-        web.scrollView.backgroundColor = Self.background
         // The page lays itself out; it is kept clear of the notch, the home
         // indicator and the keyboard by the constraints below.
         web.scrollView.contentInsetAdjustmentBehavior = .never
@@ -94,15 +103,19 @@ final class NiioChatViewController: UIViewController {
         #if DEBUG
         if #available(iOS 16.4, *) { web.isInspectable = true }
         #endif
-        web.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(web)
-        NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-        ])
         webView = web
+        if onPanel { showOnPanel(web) } else { fill(with: web) }
+        waiting.translatesAutoresizingMaskIntoConstraints = false
+        web.addSubview(waiting)
+        NSLayoutConstraint.activate([
+            waiting.centerXAnchor.constraint(equalTo: web.centerXAnchor),
+            waiting.centerYAnchor.constraint(equalTo: web.centerYAnchor),
+        ])
+        // Only if it takes a moment.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, !self.painted else { return }
+            self.waiting.startAnimating()
+        }
 
         NiioChat.emit(.opened)
         fetchToken(refresh: false) { [weak self] token in
@@ -112,6 +125,61 @@ final class NiioChatViewController: UIViewController {
         }
     }
 
+    /// There is something to look at.
+    private var painted = false {
+        didSet { if painted { waiting.stopAnimating() } }
+    }
+
+    /// The whole screen, where the app shows it itself.
+    private func fill(with web: WKWebView) {
+        paint(Self.background)
+        web.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(web)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+        ])
+    }
+
+    private func showOnPanel(_ web: WKWebView) {
+        view.backgroundColor = .clear
+        let look = ChatWindow.load(deploymentId: config.deploymentId, dark: isDark)
+        let sheet = ChatSheet(look: look, background: Self.background, content: web)
+        sheet.onDismiss = { [weak self] in self?.close() }
+        sheet.onBarsChange = { [weak self] in self?.setNeedsStatusBarAppearanceUpdate() }
+        sheet.frame = view.bounds
+        sheet.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(sheet)
+        self.sheet = sheet
+        paint(sheet.paint)
+    }
+
+    private func paint(_ color: UIColor) {
+        if !onPanel { view.backgroundColor = color }
+        webView.backgroundColor = color
+        webView.scrollView.backgroundColor = color
+    }
+
+    private var isDark: Bool {
+        switch config.theme {
+        case .light: return false
+        case .dark: return true
+        case .system: return traitCollection.userInterfaceStyle == .dark
+        }
+    }
+
+    /// Dark on a light panel, light on a dark one. While the panel leaves the
+    /// top of the screen free the status bar is on your app, dimmed: light.
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        guard let sheet else { return .default }
+        return sheet.coversTop && sheet.isLight ? .darkContent : .lightContent
+    }
+
+    /// VoiceOver's two-finger scrub.
+    override func accessibilityPerformEscape() -> Bool { close() }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         Self.current = self
@@ -119,13 +187,17 @@ final class NiioChatViewController: UIViewController {
         guard closedReported else { return }
         // Back on screen after it closed.
         closedReported = false
+        leavingPanel = false
+        sheet?.reset()
         NiioChat.emit(.opened)
-        webView.evaluateJavaScript(NiioWidget.wakeScript, completionHandler: nil)
+        if !awake { webView.evaluateJavaScript(NiioWidget.wakeScript, completionHandler: nil) }
+        awake = false
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         appeared = true
+        if !leavingPanel { sheet?.open() }
         if failedToOpen { showUnavailable() }
         NiioPush.clearDelivered(chatId: chatId)
     }
@@ -162,7 +234,7 @@ final class NiioChatViewController: UIViewController {
     /// Keeps the screen for a while, if its page agrees to: one with a call or
     /// a recording going ends here.
     private func keep() {
-        guard configuration == NiioChat.configuration, openedOn != nil, !pageFailed else { return }
+        guard isReady else { return }
         Self.kept = self
         Self.keptUntil = Date().addingTimeInterval(Self.keepFor)
         webView.evaluateJavaScript(NiioWidget.sleepScript) { [weak self] answer, _ in
@@ -177,12 +249,26 @@ final class NiioChatViewController: UIViewController {
         if Self.kept === self { Self.kept = nil }
     }
 
-    /// The kept screen, if it still shows what is asked for.
-    static func takeKept(chatId: String?, options: NiioChatOptions?) -> NiioChatViewController? {
+    /// The kept screen, on what is asked for: as the customer left it if that
+    /// is what it shows, else moved to that chat.
+    static func takeKept(chatId: String?, options: NiioChatOptions?, onPanel: Bool) -> NiioChatViewController? {
         guard let screen = kept else { return nil }
         kept = nil
         let free = screen.parent == nil && screen.presentingViewController == nil
-        return free && Date() < keptUntil && screen.shows(chatId: chatId, options: options) ? screen : nil
+        guard free, Date() < keptUntil, screen.onPanel == onPanel, screen.isReady else { return nil }
+        let chatId = chatId?.isEmpty == false ? chatId : nil
+        if screen.shows(chatId: chatId, options: options) {
+            screen.retitle(chatId: chatId, options: options)
+        } else {
+            screen.awake = true
+            screen.go(toChat: chatId, options: options)
+        }
+        return screen
+    }
+
+    /// Its page loaded, and shows the chat it was opened on.
+    private var isReady: Bool {
+        configuration == NiioChat.configuration && openedOn != nil && !pageFailed
     }
 
     /// Another customer or widget: a kept screen is not theirs.
@@ -193,9 +279,9 @@ final class NiioChatViewController: UIViewController {
     /// Whether the page already shows what is asked for: that chat, or the one
     /// the same options led to. Never for options that start a new chat.
     private func shows(chatId requested: String?, options asked: NiioChatOptions?) -> Bool {
-        guard configuration == NiioChat.configuration, let openedOn, let chatId else { return false }
+        guard isReady, let openedOn, let chatId else { return false }
         return NiioWidget.isSameChat(
-            asked: (requested?.isEmpty == false ? requested : nil, asked),
+            asked: (requested, asked),
             opened: (askedChatId, options), openedOn: openedOn, onPage: chatId
         )
     }
@@ -207,31 +293,71 @@ final class NiioChatViewController: UIViewController {
     }
 
     /// Opened again while on screen, for another chat (a notification) or from
-    /// another place in the app: show that one.
+    /// another place in the app: show that one. Opened as it was closing, it stays.
     func show(chatId requested: String?, options asked: NiioChatOptions? = nil) {
+        if leavingPanel {
+            leavingPanel = false
+            sheet?.open()
+            if let event = afterClosing {
+                afterClosing = nil
+                NiioChat.emit(event)
+            }
+        }
         let requested = requested?.isEmpty == false ? requested : nil
-        guard asked?.json != nil || (requested != nil && requested != chatId) else { return }
+        if asked?.chatJSON == nil, requested == nil || requested == chatId {
+            return retitle(chatId: requested, options: asked)
+        }
+        go(toChat: requested, options: asked)
+        if let requested { NiioPush.clearDelivered(chatId: requested) }
+    }
+
+    /// Goes to a chat, or to the one that `asked` leads to. A page that is there
+    /// already only looks up that chat; otherwise it is loaded.
+    private func go(toChat requested: String?, options asked: NiioChatOptions?) {
+        let ready = isReady
         chatId = requested
         askedChatId = requested
         options = asked
         openId = UUID().uuidString
+        openedOn = nil
         // Without a token yet, the page loads with these once it comes.
-        if let token = currentToken { loadPage(token: token) }
-        if let requested { NiioPush.clearDelivered(chatId: requested) }
+        guard let token = currentToken else { return }
+        guard ready else { return loadPage(token: token) }
+        let opening = openId
+        let script = NiioWidget.openScript(chatId: requested, options: asked, openId: opening)
+        webView.evaluateJavaScript(script) { [weak self] answer, _ in
+            guard let self, self.openId == opening, answer as? Bool != true else { return }
+            self.loadPage(token: self.currentToken ?? token)
+        }
+    }
+
+    /// The heading asked for with a chat that is there already. One opened by
+    /// its id alone (a notification) keeps the heading it has.
+    private func retitle(chatId requested: String?, options asked: NiioChatOptions?) {
+        guard asked?.title != nil || requested == nil else { return }
+        options = NiioChatOptions.titled(options, asked?.title)
+        webView.evaluateJavaScript(NiioWidget.titleScript(asked?.title), completionHandler: nil)
     }
 
     private func loadPage(token: String) {
         openedOn = nil
         pageFailed = false
         webView.load(URLRequest(url: NiioWidget.url(config: config, token: token, chatId: chatId,
-                                                    options: options, openId: openId)))
+                                                    options: options, openId: openId, dragBar: onPanel)))
     }
 
     /// Leaves the chat, however the app showed it. False if the app placed it
     /// where it can't leave by itself (a tab, for example).
     @discardableResult
     func close() -> Bool {
-        if let navigation = navigationController, navigation.viewControllers.first !== self {
+        if leavingPanel { return true }
+        if let sheet, let presenter = presentingViewController, presentedViewController == nil {
+            leavingPanel = true
+            sheet.close { [weak self] in
+                // Opened again meanwhile: it stays.
+                if self?.leavingPanel == true { presenter.dismiss(animated: false) }
+            }
+        } else if let navigation = navigationController, navigation.viewControllers.first !== self {
             navigation.popViewController(animated: true)
         } else if let presenter = presentingViewController {
             // From the presenter: with anything this screen itself presents.
@@ -245,7 +371,7 @@ final class NiioChatViewController: UIViewController {
     /// Tells the app what the customer tapped, after leaving the chat if asked to.
     private func tell(_ event: NiioChatEvent, closing: Bool) {
         guard closing else { return NiioChat.emit(event) }
-        guard afterClosing == nil, !closedReported else { return }
+        guard afterClosing == nil, !closedReported, !leavingPanel else { return }
         afterClosing = event
         if !close() {
             afterClosing = nil
@@ -322,6 +448,13 @@ final class NiioChatViewController: UIViewController {
             chatId = id.isEmpty ? nil : id
             if openedOn == nil { openedOn = chatId }
             if chatId != nil, Self.kept !== self { NiioPush.clearDelivered(chatId: chatId) }
+        case "niio-widget-window":
+            let look = ChatWindow(body)
+            look.save(deploymentId: config.deploymentId, dark: isDark)
+            if let sheet {
+                sheet.update(look)
+                paint(sheet.paint)
+            }
         case "niio-widget-chat-started":
             if let event = NiioWidget.chatStarted(body) { NiioChat.emit(event) }
         case "niio-widget-action":
@@ -361,6 +494,10 @@ extension NiioChatViewController: WKNavigationDelegate {
         openOutside(url)
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        painted = true
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         reportFailure(error)
     }
@@ -384,6 +521,7 @@ extension NiioChatViewController: WKNavigationDelegate {
         if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
         if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
         pageFailed = true
+        painted = true
         NiioChat.emit(.pageFailed("\(error.localizedDescription) (\(config.widgetURL.host ?? ""))"))
     }
 }

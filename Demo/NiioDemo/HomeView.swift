@@ -131,7 +131,8 @@ struct HomeView: View {
 
     private func helpWithOrder(_ number: String) {
         openChat(try? NiioChatOptions(source: "order", context: ["order_id": number],
-                                      initialMessage: "Hi, I want help with my order #\(number)"))
+                                      initialMessage: "Hi, I want help with my order #\(number)",
+                                      title: "Order #\(number)"))
     }
 
     // Each source has its own chat. Opening from the same place again returns to

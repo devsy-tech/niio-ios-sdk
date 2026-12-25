@@ -80,6 +80,7 @@ expect "listener=yes"
 expect "handler=yes"
 expect "token-request=sent"
 expect "actions=1"
+expect "drag=1"
 expect "kept=yes"
 expect "back=yes"
 count() {
@@ -92,6 +93,16 @@ count() {
 }
 count "back to the chat without loading it again" "$loads_when_back" 1
 count "a page with a call going isn't kept" "$loads_after_call" 2
+
+# Full until the page said the portal has it open small (60% of the screen,
+# less the bar and the home indicator).
+heights="$(echo "$reports" | sed -n 's/^height=//p' | tr '\n' ' ')"
+if echo "$heights" | tr ' ' '\n' | awk '$1 >= 40 && $1 <= 60 { found = 1 } END { exit !found }'; then
+  echo "::notice::smoke ok: the panel took its small size (heights: $heights)"
+else
+  echo "::error::smoke: the panel didn't take its small size (heights: $heights)"
+  fail=1
+fi
 
 # What the app's event log said (the SDK's events).
 echo "--- app log"; cat "$out/app.log" 2>/dev/null

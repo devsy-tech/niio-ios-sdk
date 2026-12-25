@@ -31,6 +31,7 @@
   report('theme', q.get('theme') || 'missing');
   report('chat', q.get('chat') || 'none');
   report('actions', q.get('actions') || 'none');
+  report('drag', q.get('drag') || 'none');
   report('listener', window.__niioIOS ? 'yes' : 'no');
   var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.niio;
   report('handler', handler ? 'yes' : 'no');
@@ -40,6 +41,16 @@
   // What the real widget does: say which chat it shows, ask for a token.
   window.__niioChatShown = 'ci-chat-1';
   window.postMessage({ type: 'niio-widget-chat', chatId: 'ci-chat-1' }, '*');
+  // How much of the screen it gets, now and once its panel has moved.
+  function height() { report('height', Math.round(100 * innerHeight / screen.height)); }
+  var settled;
+  window.addEventListener('resize', function () { clearTimeout(settled); settled = setTimeout(height, 500); });
+  height();
+  // The portal's settings for the panel: it opens small.
+  window.__niioWindow = {
+    type: 'niio-widget-window', closeButton: true, dragBar: true, opens: 'small', smallHeight: 60, background: '#ffffff'
+  };
+  window.postMessage(window.__niioWindow, '*');
   setTimeout(function () {
     window.postMessage({ type: 'niio-widget-token-request' }, '*');
     report('token-request', 'sent');

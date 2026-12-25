@@ -30,6 +30,9 @@ public struct NiioChatOptions: Sendable, Equatable {
     /// Open this chat (one you kept from ``NiioChatEvent/chatStarted(chatId:source:context:)``).
     /// If it isn't this customer's any more, the other options decide.
     public let chatId: String?
+    /// The chat's heading this time, in place of the one set in the Niio
+    /// portal. Up to 80 characters.
+    public let title: String?
 
     /// Throws ``NiioChatError`` for a source or context the server would refuse:
     /// a source is up to 50 letters, digits, `-`, `_` and `.` (upper and lower
@@ -41,7 +44,8 @@ public struct NiioChatOptions: Sendable, Equatable {
         context: [String: String] = [:],
         newChat: Bool = false,
         initialMessage: String? = nil,
-        chatId: String? = nil
+        chatId: String? = nil,
+        title: String? = nil
     ) throws {
         let source = Self.text(source, max: .max)?.lowercased()
         if let source, !Self.isName(source, max: 50) { throw NiioChatError.invalidSource }
@@ -53,28 +57,45 @@ public struct NiioChatOptions: Sendable, Equatable {
         self.newChat = newChat
         self.initialMessage = Self.text(initialMessage, max: 4000)
         self.chatId = Self.text(chatId, max: .max)
+        self.title = Self.text(title, max: 80)
     }
 
-    private init(source: String?, context: [String: String]) {
+    /// From options that were checked already.
+    private init(checked source: String?, context: [String: String], newChat: Bool = false,
+                 initialMessage: String? = nil, chatId: String? = nil, title: String?) {
         self.source = source
         self.context = context
-        newChat = false
-        initialMessage = nil
-        chatId = nil
+        self.newChat = newChat
+        self.initialMessage = initialMessage
+        self.chatId = chatId
+        self.title = title
     }
 
     /// The same place in the app, without what is done once: for a page loaded
     /// again, whose chat was already started and messaged.
-    var afterOpening: NiioChatOptions { NiioChatOptions(source: source, context: context) }
+    var afterOpening: NiioChatOptions { NiioChatOptions(checked: source, context: context, title: title) }
+
+    /// `options` with another heading.
+    static func titled(_ options: NiioChatOptions?, _ title: String?) -> NiioChatOptions {
+        NiioChatOptions(checked: options?.source, context: options?.context ?? [:],
+                        newChat: options?.newChat ?? false, initialMessage: options?.initialMessage,
+                        chatId: options?.chatId, title: title)
+    }
 
     /// What the widget page reads from its URL (niio-frontend,
     /// src/lib/widget-open-options.js), or nil when there is nothing to say.
-    var json: String? {
+    var json: String? { json(title: title) }
+
+    /// What picks the chat: everything but its heading.
+    var chatJSON: String? { json(title: nil) }
+
+    private func json(title: String?) -> String? {
         var fields: [String: Any] = [:]
         if let source { fields["source"] = source }
         if !context.isEmpty { fields["context"] = context }
         if newChat { fields["newChat"] = true }
         if let initialMessage { fields["message"] = initialMessage }
+        if let title { fields["title"] = title }
         guard !fields.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return nil }
         return String(data: data, encoding: .utf8)
