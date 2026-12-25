@@ -15,6 +15,8 @@ final class ChatSheet: UIView {
         static let corner: CGFloat = 16
         static let leastSmall: CGFloat = 320
         static let flick: CGFloat = 700
+        /// How far a finger goes before it counts as dragging.
+        static let slop: CGFloat = 10
         static let dim: CGFloat = 0.43
     }
 
@@ -260,12 +262,16 @@ final class ChatSheet: UIView {
             raised = false
             endEditing(true)
             edgeAtStart = edge
-            pan.setTranslation(.zero, in: self)
-            place()
+            // Without the bit it took to tell, so it doesn't jump. Only that bit: on a
+            // slow phone the finger can already be a long way from where it began.
+            let moved = pan.translation(in: self).y
+            pan.setTranslation(CGPoint(x: 0, y: moved > 0 ? max(moved - Size.slop, 0) : min(moved + Size.slop, 0)),
+                               in: self)
+            follow(pan)
         case .changed:
-            edge = min(max(edgeAtStart + pan.translation(in: self).y, 0), stops.height)
-            place()
+            follow(pan)
         case .ended, .cancelled, .failed:
+            if pan.state == .ended { follow(pan) }
             dragging = false
             let velocity = pan.state == .ended ? pan.velocity(in: self).y : 0
             let next = stops.afterDrag(top: edge, velocity: velocity, flick: Size.flick)
@@ -273,6 +279,12 @@ final class ChatSheet: UIView {
         default:
             break
         }
+    }
+
+    /// The panel's top edge goes where the finger is.
+    private func follow(_ pan: UIPanGestureRecognizer) {
+        edge = min(max(edgeAtStart + pan.translation(in: self).y, 0), stops.height)
+        place()
     }
 
     @objc private func tappedAbove() {
