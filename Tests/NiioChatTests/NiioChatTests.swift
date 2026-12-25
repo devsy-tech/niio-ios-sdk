@@ -53,6 +53,7 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertEqual(q["deployment"], id)
         XCTAssertEqual(q["theme"], "dark")
         XCTAssertEqual(q["actions"], "1")
+        XCTAssertNil(q["drag"])
         XCTAssertEqual(q["apiUrl"], "https://api.example.com")
         XCTAssertEqual(q["chat"], "chat-1")
         // "+" must arrive as "+", not as a space.
@@ -65,6 +66,23 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertNil(q["apiUrl"])
         XCTAssertNil(q["chat"])
         XCTAssertEqual(q["theme"], "system")
+    }
+
+    func testThePageHearsOfTheDragBar() throws {
+        let config = try NiioChatConfig(deploymentId: id)
+        XCTAssertEqual(query(NiioWidget.url(config: config, token: "a.b.c", chatId: nil, dragBar: true))["drag"], "1")
+    }
+
+    func testMovingAPageToAnotherChat() throws {
+        let options = try NiioChatOptions(source: "order", title: "Order \"5\"")
+        let script = NiioWidget.openScript(chatId: nil, options: options, openId: "one")
+        XCTAssertTrue(script.contains(
+            #"window.niioWidgetPage.open({chatId:null,openId:"one",options:{"source":"order","title":"Order \"5\""}})"#
+        ))
+        XCTAssertTrue(NiioWidget.openScript(chatId: "c1", options: nil, openId: "two")
+            .contains(#"{chatId:"c1",openId:"two",options:null}"#))
+        XCTAssertTrue(NiioWidget.titleScript("It's 5").contains(#"title("It's 5")"#))
+        XCTAssertTrue(NiioWidget.titleScript(nil).contains("title(null)"))
     }
 
     func testOptionsGoInTheFragment() throws {
@@ -148,6 +166,11 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertTrue(same("c2", nil, opened: order, onPage: "c2"))
         // A new chat each time.
         XCTAssertFalse(same(nil, search, opened: search))
+        // Another heading is still the same chat.
+        let titled = try NiioChatOptions(source: "order", context: ["order_id": "5"], initialMessage: "Hi", title: "Order 5")
+        XCTAssertTrue(same(nil, titled, opened: order))
+        XCTAssertTrue(same(nil, order, opened: titled))
+        XCTAssertTrue(same(nil, try NiioChatOptions(title: "Help"), opened: nil))
     }
 
     func testSessionTokenShape() {
@@ -201,6 +224,66 @@ final class NiioChatOptionsTests: XCTestCase {
         let options = try NiioChatOptions(source: "order", context: ["order_id": "5"], newChat: true, initialMessage: "Hi")
         XCTAssertEqual(options.afterOpening, try NiioChatOptions(source: "order", context: ["order_id": "5"]))
         XCTAssertNil(try NiioChatOptions(newChat: true, initialMessage: "Hi").afterOpening.json)
+    }
+
+    func testTheHeading() throws {
+        let options = try NiioChatOptions(source: "order", newChat: true, title: "  Order 5 ")
+        XCTAssertEqual(options.json, #"{"newChat":true,"source":"order","title":"Order 5"}"#)
+        XCTAssertEqual(options.chatJSON, #"{"newChat":true,"source":"order"}"#)
+        XCTAssertEqual(options.afterOpening.title, "Order 5")
+        XCTAssertEqual(try NiioChatOptions(title: String(repeating: "x", count: 100)).title?.count, 80)
+        XCTAssertNil(try NiioChatOptions(title: "  ").json)
+        XCTAssertEqual(NiioChatOptions.titled(options, nil), try NiioChatOptions(source: "order", newChat: true))
+        XCTAssertEqual(NiioChatOptions.titled(nil, "Help"), try NiioChatOptions(title: "Help"))
+    }
+}
+
+final class ChatWindowTests: XCTestCase {
+    func testWhatThePageSays() {
+        let look = ChatWindow(["dragBar": false, "opens": "small", "smallHeight": NSNumber(value: 75), "background": "#ff8000"])
+        XCTAssertFalse(look.dragBar)
+        XCTAssertTrue(look.opensSmall)
+        XCTAssertEqual(look.smallHeight, 0.75)
+        XCTAssertEqual(look.color, UIColor(red: 1, green: 128 / 255, blue: 0, alpha: 1))
+        // Nothing said: a bar, over the whole screen.
+        XCTAssertEqual(ChatWindow([:]), ChatWindow())
+        XCTAssertEqual(ChatWindow(["smallHeight": 5]).smallHeight, 0.4)
+        XCTAssertNil(ChatWindow(["background": "red"]).color)
+    }
+
+    func testKeptForTheNextOpening() {
+        let id = UUID().uuidString
+        XCTAssertEqual(ChatWindow.load(deploymentId: id, dark: true), ChatWindow())
+        let look = ChatWindow(["opens": "small", "smallHeight": 55, "background": "#202123"])
+        look.save(deploymentId: id, dark: true)
+        XCTAssertEqual(ChatWindow.load(deploymentId: id, dark: true), look)
+        XCTAssertEqual(ChatWindow.load(deploymentId: id, dark: false), ChatWindow())
+    }
+
+    func testWhereADragEnds() {
+        // Full at 0, small at 400, gone at 1000.
+        let stops = SheetStops(height: 1000, smallHeight: 0.6, leastSmall: 320)
+        XCTAssertEqual([stops.top(.full), stops.top(.small), stops.top(.closed)], [0, 400, 1000])
+        func end(_ top: CGFloat, _ velocity: CGFloat = 0) -> SheetStop {
+            stops.afterDrag(top: top, velocity: velocity, flick: 700)
+        }
+        // Let go of: the nearest.
+        XCTAssertEqual([end(0), end(190), end(210), end(400), end(590), end(610)],
+                       [.full, .full, .small, .small, .small, .closed])
+        // A flick: the next one that way.
+        XCTAssertEqual([end(350, -900), end(450, -900), end(50, 900), end(450, 900)],
+                       [.full, .small, .small, .closed])
+    }
+
+    func testNoSmallSizeOnAShortScreenOrWithoutTheBar() {
+        for stops in [SheetStops(height: 390, smallHeight: 0.6, leastSmall: 320),
+                      SheetStops(height: 1000, smallHeight: nil, leastSmall: 320)] {
+            XCTAssertNil(stops.small)
+            XCTAssertEqual(stops.top(.small), 0)
+            XCTAssertEqual(stops.afterDrag(top: stops.height * 0.3, velocity: 0, flick: 700), .full)
+            XCTAssertEqual(stops.afterDrag(top: stops.height * 0.4, velocity: 0, flick: 700), .closed)
+            XCTAssertEqual(stops.afterDrag(top: 10, velocity: 900, flick: 700), .closed)
+        }
     }
 }
 

@@ -17,7 +17,7 @@ import os
 @MainActor
 public enum NiioChat {
     /// This SDK's version.
-    public static let version = "1.2.1"
+    public static let version = "1.3.0"
 
     static private(set) var config: NiioChatConfig?
     static private(set) var tokenProvider: NiioTokenProvider?
@@ -41,8 +41,10 @@ public enum NiioChat {
         DispatchQueue.main.async { NiioPush.openPending() }
     }
 
-    /// Opens the chat full screen: `chatId` (from a notification), or the
-    /// customer's newest. Presented from `presenter`, or from the app's
+    /// Opens the chat over your app: `chatId` (from a notification), or the
+    /// customer's newest. It comes up on a panel the customer can drag to the
+    /// whole screen, to a smaller size and away, as set in the Niio portal
+    /// (Appearance -> Chat window). Presented from `presenter`, or from the app's
     /// top-most screen. Returns false (and opens nothing) before ``configure(_:tokenProvider:)``.
     ///
     /// A chat that closed in the last ten minutes comes back as the customer
@@ -71,13 +73,15 @@ public enum NiioChat {
             showing.show(chatId: chatId, options: options)
             return true
         }
-        guard let screen = makeScreen(chatId: chatId, options: options),
+        guard let screen = makeScreen(chatId: chatId, options: options, onPanel: true),
               let from = presenter ?? topViewController() else {
             logger.warning("No screen to present the chat from")
             return false
         }
-        screen.modalPresentationStyle = .fullScreen
-        from.present(screen, animated: true)
+        // Your app stays in view behind the panel, which moves by itself.
+        screen.modalPresentationStyle = .overFullScreen
+        screen.modalPresentationCapturesStatusBarAppearance = true
+        from.present(screen, animated: false)
         return true
     }
 
@@ -87,20 +91,22 @@ public enum NiioChat {
     }
 
     /// The chat screen, for apps that show it themselves (pushed on a
-    /// navigation controller, for example). Nil before ``configure(_:tokenProvider:)``.
+    /// navigation controller, for example): without the panel, and with the
+    /// chat's X. Nil before ``configure(_:tokenProvider:)``.
     public static func makeViewController(chatId: String? = nil) -> UIViewController? {
-        makeScreen(chatId: chatId, options: nil)
+        makeScreen(chatId: chatId, options: nil, onPanel: false)
     }
 
     /// The same, opened with `options`.
     public static func makeViewController(options: NiioChatOptions) -> UIViewController? {
-        makeScreen(chatId: options.chatId, options: options)
+        makeScreen(chatId: options.chatId, options: options, onPanel: false)
     }
 
-    private static func makeScreen(chatId: String?, options: NiioChatOptions?) -> UIViewController? {
+    private static func makeScreen(chatId: String?, options: NiioChatOptions?, onPanel: Bool) -> UIViewController? {
         guard let config, let tokenProvider else { return nil }
-        if let kept = NiioChatViewController.takeKept(chatId: chatId, options: options) { return kept }
-        return NiioChatViewController(config: config, tokenProvider: tokenProvider, chatId: chatId, options: options)
+        if let kept = NiioChatViewController.takeKept(chatId: chatId, options: options, onPanel: onPanel) { return kept }
+        return NiioChatViewController(config: config, tokenProvider: tokenProvider, chatId: chatId, options: options,
+                                      onPanel: onPanel)
     }
 
     /// Forgets the configuration and what the widget stored on the phone,
