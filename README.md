@@ -7,7 +7,39 @@ an app update.
 
 - iOS 15 or newer, Swift Package Manager
 - No dependencies beyond Apple's frameworks
-- Streaming replies, voice notes, voice calls, attachments, chat history, light and dark themes
+- Streaming replies, voice notes, talk mode (speaking with the agent), attachments, chat history,
+  product cards that open your own screens, push notifications, light and dark themes
+- **Flutter** and **React Native** apps: use the plugin and package in the
+  [Niio Android SDK's repository](https://github.com/devsy-tech/niio-android-sdk), which have this SDK inside
+
+**In this guide:** [How it works](#how-it-works) · Set up: [widget](#1-create-an-ios-widget),
+[tokens](#2-make-session-tokens-on-your-server), [SDK](#3-add-the-sdk), [open the chat](#4-open-the-chat) ·
+Optional: [open it from an order](#5-open-it-from-an-order-a-ticket-search-optional),
+[open your screens from it](#6-open-your-screens-from-the-chat-optional),
+[push notifications](#7-push-notifications-optional) ·
+[What the customer sees](#what-the-customer-sees) ·
+[What you set in the portal](#what-you-set-in-the-portal) ·
+[What happens when...](#what-happens-when) ·
+[If something doesn't work](#if-something-doesnt-work) · [Reference](#reference) ·
+[Versions](#versions)
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| **The widget**, in the Niio portal | Decides everything about the chat: which agent answers, what customers may do, how it looks, what its notifications say. Your app has a change the next time the chat opens. |
+| **Your server** | Keeps your Niio API key and makes a *session token* for the customer who is signed in to your app: a short-lived pass to that customer's chats, on that widget, and nothing else. |
+| **The SDK**, in your app | Asks your server for the token, shows the chat on a panel over your app, and tells your app what happens in it. |
+
+When a customer taps "Chat with us":
+
+1. `NiioChat.open()` brings the panel up, and the SDK asks your *token provider* (the
+   function you give to `configure`) for a token.
+2. The chat loads with the widget's settings and the customer's chat: its last messages, and
+   older ones as they scroll up.
+3. The customer writes, and the agent's reply appears as it is written.
+4. A minute before the token runs out the SDK asks your token provider for a fresh one, so a
+   long chat goes on without a break.
 
 ## 1. Create an iOS widget
 
@@ -34,6 +66,19 @@ curl -X POST "https://api.niio.ai/v1/client/session-token/" \
 
 Give your app an endpoint that returns a token for the signed-in customer.
 
+`clientUserId` is the customer's ID in Niio. Add each customer once, from your server, and keep the
+`id` you get with their account:
+
+```bash
+curl -X POST "https://api.niio.ai/v1/users/client/" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -d '{ "name": "Sara Ahmed", "email": "sara@example.com" }'
+# -> { "id": "THE_CUSTOMER_UUID", ... }
+```
+
+`expiresInMinutes` is 1 to 1440 (30 if you leave it out). Short is fine: the SDK asks for a new token by itself.
+
 ## 3. Add the SDK
 
 In Xcode: **File → Add Package Dependencies…**, enter
@@ -41,10 +86,10 @@ In Xcode: **File → Add Package Dependencies…**, enter
 `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/devsy-tech/niio-ios-sdk", from: "1.0.0")
+.package(url: "https://github.com/devsy-tech/niio-ios-sdk", from: "1.3.0")
 ```
 
-Add to your app's **Info.plist** (the chat's voice notes, calls and photo attachments):
+Add to your app's **Info.plist** (the chat's voice notes, talk mode and photo attachments):
 
 ```xml
 <key>NSMicrophoneUsageDescription</key>
@@ -86,6 +131,15 @@ NSLayoutConstraint.activate([
     button.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
 ])
 ```
+
+| | |
+|---|---|
+| `title` | The button's text. Without it, a round icon button. |
+| `color` | The button's colour. Teal if you leave it out. |
+| `contentColor` | The icon's and text's colour. White if you leave it out. |
+| `onNotConfigured` | Runs on a tap before `configure`, for example to ask the customer to sign in. |
+
+Its colours are your app's own: the portal's colours are for the chat.
 
 **The panel.** The chat comes up on a panel over your app. How the customer closes it is
 set in the portal (your widget → Appearance → **Chat window**): the chat's X, a bar at the
@@ -142,6 +196,9 @@ NiioChat.onEvent = { event in
 }
 ```
 
+If your project has chat webhooks, `conversation.message` carries the same two on its chat, as `appSource` and
+`appContext`.
+
 ## 6. Open your screens from the chat (optional)
 
 The product and restaurant cards the agent shows can open a screen of your app. In the
@@ -172,8 +229,7 @@ NiioChat.onEvent = { event in
   the chat.
 - **Going back.** Open the event's `chatId` and the customer is back in that chat as they
   left it, without loading it again. The SDK keeps a closed chat for ten minutes, unless
-  the phone runs short of memory or a call was going on in it. After that the same chat
-  loads afresh.
+  the phone runs short of memory. After that the same chat loads afresh.
 - **Names you don't know.** Ignore them: more can be added in the portal without an app
   update.
 - **Values come from the chat page.** Look the item up by its id, as you would for any
@@ -245,23 +301,122 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 - A later reply in the same chat replaces its notification, and opening the chat
   clears it.
 
+## What the customer sees
+
+From top to bottom. *Permission* names the switch in the widget's settings that hides it.
+
+| In the chat | What it does |
+|---|---|
+| **Drag bar** | At the top edge of the panel. Pulled up, the chat fills the screen; pulled down, it gets small, then closes. The heading can be dragged too. With the chat small, a tap on your app above it closes it. |
+| **Heading** | "Chat", the text set in the portal, or the one your app gives as it opens the chat. |
+| **New chat** | Starts another chat. It shows once something has been said in this one. *Permission: New chat.* |
+| **Your chats** | The list of the customer's chats, to go back to any of them. *Permission: Chat list.* |
+| **X** | Closes the chat. |
+| **Messages** | Replies appear as they are written. Links open in Safari. When a person from your team takes over, a line in the chat says so and they answer in the same chat. |
+| **Round arrow button** | Shows while the customer has scrolled up, with the number of new messages. A tap goes to the latest one. The chat never jumps down by itself while they are reading. |
+| **"Thinking", "Searching…"** | What the agent is doing before it answers. |
+| **Suggested replies** | Ready answers some agents offer under a message. A tap sends one. |
+| **Product and restaurant cards** | What the agent found, side by side. What a tap does is set on the agent: see [6](#6-open-your-screens-from-the-chat-optional). |
+| **Thumbs up / down** | Rate a reply; a small window then asks for a reason and a comment. *Permission: Like / dislike replies.* |
+| **+** | Attaches pictures (up to 10, 20 MB each), a video or documents from the phone, or a photo taken there and then. One kind in a message; keep the message under 30 MB. |
+| **Microphone** | Records a voice note. After stopping, the customer can listen to it, send it or throw it away. The agent gets its words as text. |
+| **Talk** | Talk mode: the customer speaks with the agent and hears it answer, in the same chat, where what is said is also written. The bar at the bottom shows who is speaking, with Mute and End. *Permission: Talk mode;* the agent's own talk mode must be on as well. |
+| **Send / Stop** | Send shows once there is something to send. While the agent answers it is Stop, which ends the reply there. |
+
+## What you set in the portal
+
+**Deploy → iOS → your widget.** Apps already installed get every change here the next time the
+chat opens, without a new version of your app.
+
+| Setting | What it does |
+|---|---|
+| **General** | |
+| Name | For you, to tell your widgets apart. Customers don't see it. |
+| Chat agent | The agent that answers. |
+| Active | Off: the chat says it isn't available, and no new session tokens can be made for this widget. |
+| **Permissions** | *What is off is hidden in the chat, and the server refuses it too.* |
+| Like / dislike replies | The thumbs under replies. |
+| Chat list | The list of the customer's chats. Off: they only see the chat that opens. |
+| New chat | The button that starts another chat. Off: customers go on with the chat they have, one for each place in your app you open the chat from. |
+| Talk mode | The Talk button. The agent must have it on too: the agent → **Talk mode** tab. |
+| **Appearance** | |
+| Heading | The text at the top. `Order #{order_id}` fills in what your app gives as `context`. |
+| Chat window → Close button, Drag bar | How customers close the chat. One of the two always stays on. |
+| Chat window → Opens, Small height | Whether the chat opens small or over the whole screen, and how tall small is (40 to 90% of the screen). |
+| Carousel cards | How many cards show side by side: 1, 2 or 3. |
+| Colours | Every colour in the chat, once for light and once for dark. Start with **Main colours**: the rest follows them until you give a part its own. The preview beside them shows the part you are changing. |
+| **Empty chat** | The text and picture of a chat nothing has been said in, and where they sit. |
+| **Notifications** | The Firebase key, on or off, the notification's heading, and whether it shows the message or always the same text. See [7](#7-push-notifications-optional). |
+
+What a tap on a card does is set on the **agent**, not on the widget, so it is the same wherever that
+agent is used.
+
+## What happens when...
+
+| | |
+|---|---|
+| **The customer closes the chat and opens it again** | For ten minutes it comes back as they left it, without loading. Talk mode ends when the chat closes; a voice note being recorded stops, and waits to be sent or thrown away. |
+| **They leave while the agent is answering** | The reply is finished anyway. It is there when they come back, and a notification says so if those are on. |
+| **You open the chat from somewhere else in the app** | It moves to that place's chat, without loading everything again. |
+| **You ask for `newChat` but New chat is off** | The portal decides: the customer goes on with the chat they have from that place. |
+| **The keyboard comes up in a small chat** | The chat takes the whole screen, and is small again after. |
+| **Your token provider fails** | As the chat opens: a short message, a `.tokenFailed` event, and the chat closes. Later: the SDK is asked again every 15 seconds, and only when the token has run out does the chat say the session expired. Closing and opening it starts afresh. |
+| **There is no internet** | The page can't load and your app gets `.pageFailed`. Opening the chat again tries again. |
+| **The customer signs out** | Call `reset()`: it forgets the customer, clears what the chat stored on the phone, stops their notifications and closes the chat. |
+| **Another customer signs in** | Call `configure` again. A chat kept from the last customer isn't shown to the next one. |
+
+## If something doesn't work
+
+| What you see | Why, and what to do |
+|---|---|
+| "Chat is unavailable right now" and the chat closes | Your token provider failed, or gave something that isn't a token. `.tokenFailed` has the error. Try the `curl` from [2](#2-make-session-tokens-on-your-server). |
+| The token request answers 404 | The customer or the widget isn't in the project your API key belongs to. |
+| The token request answers 403 or 409 | 403: the widget's **Active** is off, or your API key's role may not make tokens. 409: it has no agent; pick one in General. |
+| `open` returns false and nothing opens | It was called before `configure`. |
+| `NiioChatOptions` throws | A `source` or a name in `context` has a space or another character that isn't allowed. |
+| No Talk button | It needs two switches: **Talk mode** in the widget's Permissions, and the agent's own **Talk mode** tab. |
+| No New chat button | It shows after the first message, if the New chat permission is on. |
+| Voice notes and talk mode are turned down | `NSMicrophoneUsageDescription` is missing from Info.plist, or the customer refused the microphone (Settings → your app). |
+| A tapped card does nothing | *When a customer taps a card* isn't set for that tool on the agent, or the app has an SDK older than 1.2.0. |
+| Your app doesn't hear the tap | There is one listener, and a later one replaces it. Handle every event in the same one. |
+| Colours didn't change | They were set for the other theme. A phone in dark mode uses the Dark ones, unless you give `configure` a theme. |
+| No notifications | Check, in order: **Send notifications** is on; the key is from the *same* Firebase project as your app; your APNs key is in Firebase; notifications are allowed on the phone; your app got `.pushRegistered`. Then **Send test notification** in the portal says what Firebase answered. |
+| A tapped notification opens your app but not the chat | `handleNotificationTap` isn't called in `didReceive`, or another object is the notification centre's delegate. |
+
 ## Reference
 
 | | |
 |---|---|
-| `NiioChatConfig(deploymentId:widgetURL:apiURL:theme:)` | Throws if the ID isn't a UUID. `widgetURL` defaults to `https://app.niio.ai`; `apiURL` only for a non-default Niio API. |
+| `NiioChatConfig(deploymentId:widgetURL:apiURL:theme:)` | `deploymentId` is the widget's ID; throws if it isn't a UUID. `theme` picks the widget's Light or Dark colours; `.system` follows the phone. `widgetURL` defaults to `https://app.niio.ai`; `apiURL` only for a non-default Niio API. |
 | `NiioChat.configure(_:tokenProvider:)` | Call again to change widget or customer. |
 | `NiioChat.open(chatId:from:)` | `chatId` is optional (the customer's newest chat). Returns false before `configure`. |
 | `NiioChat.open(options:from:)` | From a place in your app: `NiioChatOptions(source:context:newChat:initialMessage:chatId:title:)`, which throws for a `source` or `context` name that isn't letters, digits, `-`, `_` and `.`. |
 | `NiioChat.makeViewController(chatId:)`, `makeViewController(options:)` | The chat screen, to show yourself (without the panel). |
 | `NiioChat.close()` | Closes the chat if it is open. |
-| `NiioChat.reset()` | Forgets the configuration and the widget's stored data, closes the chat, and unregisters the phone from push notifications. |
+| `NiioChat.reset()` | For sign-out: forgets the configuration and the widget's stored data, closes the chat, and unregisters the phone from push notifications. |
 | `NiioChat.setPushToken(_:)` | The phone's Firebase token. |
 | `NiioChat.presentationOptions(for:)` | How to show a Niio notification while the app is open (`willPresent`). |
 | `NiioChat.handleNotificationTap(_:)` | Opens the chat a tapped notification is for. False if it isn't Niio's. |
 | `NiioChat.isNiioNotification(_:)` | Whether a notification is Niio's. |
-| `NiioChat.isConfigured` | |
-| `NiioChat.onEvent` | `NiioChatEvent`s on the main thread: `.opened`, `.closed`, `.tokenReceived`, `.tokenFailed`, `.chatStarted`, `.action`, `.pageFailed`, `.pushRegistered`, `.pushRegistrationFailed`. |
+| `NiioChat.isConfigured` | Whether `configure` was called, and `reset` not since. |
+| `NiioChat.version` | This SDK's version. |
+| `NiioChat.onEvent` | Hears the events below, on the main thread. One listener. |
+
+**Events** (`NiioChatEvent`)
+
+| Event | When | What it carries |
+|---|---|---|
+| `.opened` | The chat came on screen. | |
+| `.closed` | The chat closed: its X, a drag, or your app. | |
+| `.chatStarted` | A new chat was started: by your options, by the New chat button, or because the customer had none. | `chatId`, `source`, `context` |
+| `.action` | The customer tapped a card set to send an event. | `name`, `data`, `chatId` |
+| `.tokenReceived` | Your token provider gave a token. | `refresh`: false for the first one of an opening |
+| `.tokenFailed` | Your token provider failed. The first time, the chat closes. | `refresh`, `error` |
+| `.pageFailed` | The chat page couldn't load. | What went wrong, as text |
+| `.pushRegistered` | This phone gets the customer's notifications. | |
+| `.pushRegistrationFailed` | It couldn't be registered. Tried again on the next `configure`. | The error |
+
+Later versions can add events: give a `switch` over them a `default`.
 
 **Look.** The chat screen's colours come from the widget's settings in the portal. It
 keeps clear of the notch, the home indicator and the keyboard. Links in replies open
@@ -273,8 +428,19 @@ refresh fails, the widget asks again, and the customer sees "session expired" on
 if the token runs out.
 
 **Microphone.** The chat asks for the microphone only when the customer first records
-a voice note or starts a call. Without `NSMicrophoneUsageDescription` voice notes and
-calls are turned down (iOS would otherwise stop the app).
+a voice note or uses talk mode. Without `NSMicrophoneUsageDescription` voice notes and
+talk mode are turned down (iOS would otherwise stop the app).
+
+## Versions
+
+Most settings in the portal work with every version. These need the SDK from:
+
+| iOS SDK | What it added |
+|---|---|
+| 1.1.0 | Push notifications. |
+| 1.2.0 | Opening the chat with `source`, `context`, `newChat` and `initialMessage`; `.chatStarted`; cards that open your screens. |
+| 1.2.1 | A closed chat comes back as it was, without loading. |
+| 1.3.0 | The panel with its drag bar and small size (older versions open full screen with the X); `title`; moving to another chat without loading the page again. |
 
 ## Demo app
 
