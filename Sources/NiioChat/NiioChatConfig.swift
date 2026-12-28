@@ -88,9 +88,8 @@ public enum NiioChatEvent {
     /// The widget page couldn't load.
     case pageFailed(String)
     /// This phone is registered with Niio for push notifications.
-    /// (Push notifications come in a later version; not sent yet.)
     case pushRegistered
-    /// Registering for push notifications failed. (Not sent yet.)
+    /// Registering for push notifications failed (it is tried again on the next configure).
     case pushRegistrationFailed(Error)
 }
 
