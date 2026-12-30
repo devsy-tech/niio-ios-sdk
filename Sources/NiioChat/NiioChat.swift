@@ -17,7 +17,7 @@ import os
 @MainActor
 public enum NiioChat {
     /// This SDK's version.
-    public static let version = "1.3.0"
+    public static let version = "1.4.0"
 
     static private(set) var config: NiioChatConfig?
     static private(set) var tokenProvider: NiioTokenProvider?
@@ -52,7 +52,7 @@ public enum NiioChat {
     /// was then.
     @discardableResult
     public static func open(chatId: String? = nil, from presenter: UIViewController? = nil) -> Bool {
-        open(chatId: chatId, options: nil, from: presenter)
+        show(chatId: chatId, options: nil, from: presenter) != nil
     }
 
     /// Opens the chat from a place in your app: an order, a ticket, search...
@@ -60,29 +60,50 @@ public enum NiioChat {
     /// chat. Returns false (and opens nothing) before ``configure(_:tokenProvider:)``.
     @discardableResult
     public static func open(options: NiioChatOptions, from presenter: UIViewController? = nil) -> Bool {
-        open(chatId: options.chatId, options: options, from: presenter)
+        show(chatId: options.chatId, options: options, from: presenter) != nil
     }
 
-    private static func open(chatId: String?, options: NiioChatOptions?, from presenter: UIViewController?) -> Bool {
+    /// Says `text` in the chat as the customer, and shows the chat: after they
+    /// changed their address on your screen, for example, so the agent goes on
+    /// from there. The agent answers it like any other message.
+    ///
+    /// Without `options` it is said in the chat on screen, or in the
+    /// customer's newest; with them, in the chat they lead to: pass the `chatId`
+    /// a tapped card came with. Unlike
+    /// ``NiioChatOptions/initialMessage`` it is said however long the chat is.
+    /// It waits for a chat that is loading and for a reply that is being
+    /// written. Up to 4000 characters; a blank text only opens the chat.
+    /// Returns false (and says nothing) before ``configure(_:tokenProvider:)``.
+    @discardableResult
+    public static func sendMessage(_ text: String, options: NiioChatOptions? = nil,
+                                   from presenter: UIViewController? = nil) -> Bool {
+        guard let screen = show(chatId: options?.chatId, options: options, from: presenter) else { return false }
+        screen.say(text)
+        return true
+    }
+
+    /// The chat screen on what is asked for, or nil if there is none to show.
+    private static func show(chatId: String?, options: NiioChatOptions?,
+                             from presenter: UIViewController?) -> NiioChatViewController? {
         guard isConfigured else {
             logger.warning("Call NiioChat.configure(...) before opening the chat")
-            return false
+            return nil
         }
         // One chat screen: opening another chat while it shows reuses it.
         if let showing = NiioChatViewController.current {
             showing.show(chatId: chatId, options: options)
-            return true
+            return showing
         }
         guard let screen = makeScreen(chatId: chatId, options: options, onPanel: true),
               let from = presenter ?? topViewController() else {
             logger.warning("No screen to present the chat from")
-            return false
+            return nil
         }
         // Your app stays in view behind the panel, which moves by itself.
         screen.modalPresentationStyle = .overFullScreen
         screen.modalPresentationCapturesStatusBarAppearance = true
         from.present(screen, animated: false)
-        return true
+        return screen
     }
 
     /// Closes the chat if it is open.
@@ -102,7 +123,8 @@ public enum NiioChat {
         makeScreen(chatId: options.chatId, options: options, onPanel: false)
     }
 
-    private static func makeScreen(chatId: String?, options: NiioChatOptions?, onPanel: Bool) -> UIViewController? {
+    private static func makeScreen(chatId: String?, options: NiioChatOptions?,
+                                   onPanel: Bool) -> NiioChatViewController? {
         guard let config, let tokenProvider else { return nil }
         if let kept = NiioChatViewController.takeKept(chatId: chatId, options: options, onPanel: onPanel) { return kept }
         return NiioChatViewController(config: config, tokenProvider: tokenProvider, chatId: chatId, options: options,

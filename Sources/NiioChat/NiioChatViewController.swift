@@ -50,6 +50,8 @@ final class NiioChatViewController: UIViewController {
     private var closedReported = false
     /// What the customer tapped, told to the app once this screen has gone.
     private var afterClosing: NiioChatEvent?
+    /// What the app says for the customer, until the page shows the chat it is for.
+    private var unsaid: [String] = []
 
     init(config: NiioChatConfig, tokenProvider: @escaping NiioTokenProvider, chatId: String?,
          options: NiioChatOptions? = nil, onPanel: Bool = false) {
@@ -192,6 +194,7 @@ final class NiioChatViewController: UIViewController {
         NiioChat.emit(.opened)
         if !awake { webView.evaluateJavaScript(NiioWidget.wakeScript, completionHandler: nil) }
         awake = false
+        sayUnsaid()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -217,6 +220,7 @@ final class NiioChatViewController: UIViewController {
             navigationController?.isBeingDismissed == true
         if leaving && !closedReported {
             closedReported = true
+            unsaid = [] // The customer left before it could be said.
             tokenTask?.cancel()
             refreshing = false
             keep()
@@ -339,6 +343,27 @@ final class NiioChatViewController: UIViewController {
         webView.evaluateJavaScript(NiioWidget.titleScript(asked?.title), completionHandler: nil)
     }
 
+    /// Says `text` as the customer, in the chat asked for: now, or once the page
+    /// shows it. From there the page waits for the chat's messages and for a
+    /// reply being written.
+    func say(_ text: String) {
+        guard let text = NiioChatOptions.message(text) else { return }
+        unsaid.append(text)
+        sayUnsaid()
+    }
+
+    private func sayUnsaid() {
+        // Closed: a kept screen, on its way back.
+        guard isReady, !closedReported else { return }
+        let texts = unsaid
+        unsaid = []
+        for text in texts {
+            webView.evaluateJavaScript(NiioWidget.sendScript(text)) { answer, _ in
+                if answer as? Bool != true { NiioChat.logger.warning("The chat page couldn't send the app's message") }
+            }
+        }
+    }
+
     private func loadPage(token: String) {
         openedOn = nil
         pageFailed = false
@@ -447,6 +472,7 @@ final class NiioChatViewController: UIViewController {
             let id = (body["chatId"] as? String) ?? ""
             chatId = id.isEmpty ? nil : id
             if openedOn == nil { openedOn = chatId }
+            sayUnsaid()
             if chatId != nil, Self.kept !== self { NiioPush.clearDelivered(chatId: chatId) }
         case "niio-widget-window":
             let look = ChatWindow(body)

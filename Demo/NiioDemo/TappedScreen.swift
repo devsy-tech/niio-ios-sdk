@@ -21,14 +21,21 @@ enum TappedScreen {
                     if reopen { NiioChat.open(chatId: chatId) }
                 }
             },
+            // With a word from the customer, so the agent goes on from there:
+            // "I changed my address", in a real app.
+            onSayDone: { [weak presenter] in
+                presenter?.dismiss(animated: true) {
+                    NiioChat.sendMessage("Done: \(name)", options: try? NiioChatOptions(chatId: chatId))
+                }
+            },
             onClose: { [weak presenter] in
                 presenter?.dismiss(animated: true)
             }
         ))
         presenter.present(screen, animated: true)
-        // CI: launch with -returnToChat YES to go back without a tap.
+        // CI: launch with -returnToChat YES to go back, saying so, without a tap.
         if UserDefaults.standard.bool(forKey: "returnToChat") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { screen.rootView.onBackToChat() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { screen.rootView.onSayDone() }
         }
     }
 
@@ -45,6 +52,7 @@ struct TappedView: View {
     let name: String
     let data: [String: String]
     let onBackToChat: () -> Void
+    let onSayDone: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -71,6 +79,7 @@ struct TappedView: View {
                 }
                 Section {
                     Button("Back to the chat") { onBackToChat() }
+                    Button("Tell the chat it's done") { onSayDone() }
                 }
             }
             .navigationTitle("Opened from the chat")

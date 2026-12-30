@@ -55,7 +55,7 @@ public struct NiioChatOptions: Sendable, Equatable {
         self.source = source
         self.context = context.compactMapValues { Self.text($0, max: 500) }
         self.newChat = newChat
-        self.initialMessage = Self.text(initialMessage, max: 4000)
+        self.initialMessage = Self.message(initialMessage)
         self.chatId = Self.text(chatId, max: .max)
         self.title = Self.text(title, max: 80)
     }
@@ -100,6 +100,9 @@ public struct NiioChatOptions: Sendable, Equatable {
               let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
+
+    /// What the customer says, as the page takes it: nil if that is nothing.
+    static func message(_ value: String?) -> String? { text(value, max: 4000) }
 
     /// Trimmed and cut (in Unicode scalars, as the server counts); nil if
     /// nothing is left.

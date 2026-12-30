@@ -2,7 +2,8 @@
 # Runs the demo app in a simulator against a stand-in widget page and checks
 # what the SDK hands the page: the URL's parameters, the message listener and
 # the bridge (the page's token request and a tapped card reaching the app).
-# Then goes back to the chat, which must not load again. Takes screenshots.
+# Then goes back to the chat with a message, which must not load it again.
+# Takes screenshots.
 #   scripts/smoke-test.sh <simulator udid> <path to NiioDemo.app>
 set -uo pipefail
 udid="$1"
@@ -39,8 +40,8 @@ for _ in $(seq 20); do
 done
 sleep 1
 xcrun simctl io "$udid" screenshot "$out/3-after-tap.png" > /dev/null
-# The demo goes back to the chat 3 seconds after each tap: first to the page as
-# it was, then (it was on a call) to one loaded again.
+# The demo goes back to the chat 3 seconds after each tap, and says something
+# there: first to the page as it was, then (it was on a call) to one loaded again.
 loads() { grep -c 'GET /report?loaded=yes' "$out/server.log"; }
 for _ in $(seq 15); do
   grep -q 'GET /report?back=yes' "$out/server.log" && break
@@ -53,6 +54,7 @@ for _ in $(seq 25); do
   [ "$(loads)" -ge 2 ] && break
   sleep 1
 done
+sleep 3
 loads_after_call="$(loads)"
 xcrun simctl terminate "$udid" ai.niio.demo || true
 
@@ -93,6 +95,13 @@ count() {
 }
 count "back to the chat without loading it again" "$loads_when_back" 1
 count "a page with a call going isn't kept" "$loads_after_call" 2
+messages="$(echo "$reports" | grep -cx "said=Done: open_product")"
+if [ "$messages" = 2 ]; then
+  echo "::notice::smoke ok: the app's message reached the page once each time"
+else
+  echo "::error::smoke: the page heard the app's message $messages times, expected 2"
+  fail=1
+fi
 
 # Full until the page said the portal has it open small (60% of the screen,
 # less the bar and the home indicator).

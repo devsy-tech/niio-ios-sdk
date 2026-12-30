@@ -97,6 +97,12 @@ enum NiioWidget {
             + "window.niioWidgetPage.title(\(title.map(jsString) ?? "null")); null"
     }
 
+    /// Says `text` in the page's chat as the customer. False, or nothing, from a
+    /// page that can't.
+    static func sendScript(_ text: String) -> String {
+        "!!(window.niioWidgetPage && window.niioWidgetPage.send && window.niioWidgetPage.send(\(jsString(text))))"
+    }
+
     /// Whether a page opened one way, and now on the chat `onPage`, already
     /// shows what is asked for: that chat, or the one the same options led to
     /// (`openedOn`). Never for options that start a new chat.

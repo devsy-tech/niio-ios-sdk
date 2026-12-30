@@ -85,6 +85,12 @@ final class NiioWidgetTests: XCTestCase {
         XCTAssertTrue(NiioWidget.titleScript(nil).contains("title(null)"))
     }
 
+    func testTheAppsMessageIsSafeJavaScript() {
+        let script = NiioWidget.sendScript("It's \"5\"\n</script>")
+        XCTAssertTrue(script.hasPrefix("!!("))
+        XCTAssertTrue(script.contains(#"send("It's \"5\"\n<\/script>")"#), script)
+    }
+
     func testOptionsGoInTheFragment() throws {
         let config = try NiioChatConfig(deploymentId: id)
         let options = try NiioChatOptions(source: " Order ", context: ["order_id": "5", "note": " "], newChat: true,
@@ -218,6 +224,12 @@ final class NiioChatOptionsTests: XCTestCase {
         XCTAssertNil(options.initialMessage)
         XCTAssertEqual(options.chatId, "chat-1")
         XCTAssertNil(try NiioChatOptions().json)
+    }
+
+    func testWhatTheAppSaysIsTidiedToo() {
+        XCTAssertEqual(NiioChatOptions.message("  I changed my address\n"), "I changed my address")
+        XCTAssertNil(NiioChatOptions.message(" \n "))
+        XCTAssertEqual(NiioChatOptions.message(String(repeating: "a", count: 5000))?.count, 4000)
     }
 
     func testAPageLoadedAgainStartsNothing() throws {

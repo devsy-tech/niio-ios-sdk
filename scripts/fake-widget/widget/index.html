@@ -74,6 +74,11 @@
       report('back', 'yes');
       onCall = true;
       setTimeout(tap, 4000);
+    },
+    // The app says something for its customer.
+    send: function (text) {
+      report('said', text);
+      return true;
     }
   };
 </script>
